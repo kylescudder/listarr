@@ -1,11 +1,7 @@
-import {
-  HeadContent,
-  Outlet,
-  Scripts,
-  createRootRoute
-} from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import { Outlet, createRootRoute } from '@tanstack/react-router'
 import styles from '../styles.css?url'
+import { Document } from '../views/RootLayout'
+
 export const Route = createRootRoute({
   head: () => ({
     meta: [
@@ -40,16 +36,3 @@ export const Route = createRootRoute({
   component: Outlet,
   shellComponent: Document
 })
-function Document({ children }: { children: ReactNode }) {
-  return (
-    <html lang='en'>
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  )
-}
