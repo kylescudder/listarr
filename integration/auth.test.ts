@@ -1,0 +1,386 @@
+import { afterAll, beforeEach, expect, test } from 'bun:test'
+import { randomUUID } from 'node:crypto'
+import sharp from 'sharp'
+import { createListarrAuth } from '../src/server/auth-factory'
+import { db, sql } from '../src/server/db'
+import { allowedEmails } from '../src/server/env'
+import { handleApi } from '../src/server/api'
+
+const origin = process.env.APP_ORIGIN!
+const baseAllowlist = process.env.AUTH_ALLOWED_EMAILS!
+const mail: { email: string; code?: string; url?: string; kind?: string }[] = []
+const auth = createListarrAuth(
+  db,
+  {
+    baseURL: origin,
+    secret: process.env.BETTER_AUTH_SECRET!,
+    get adminEmails() {
+      return allowedEmails()
+    },
+    dailyEmailLimit: 40
+  },
+  async (email, code) => {
+    mail.push({ email, code })
+  },
+  async (email, kind, url) => {
+    mail.push({ email, kind, url })
+  }
+)
+const request = (path: string, data?: unknown, cookie = '') =>
+  auth.handler(
+    new Request(origin + '/api/auth' + path, {
+      method: data === undefined ? 'GET' : 'POST',
+      headers: {
+        Origin: origin,
+        'Content-Type': 'application/json',
+        Cookie: cookie
+      },
+      body: data === undefined ? undefined : JSON.stringify(data)
+    })
+  )
+const cookies = (response: Response) =>
+  response.headers
+    .getSetCookie()
+    .map((value) => value.split(';')[0])
+    .join('; ')
+async function user() {
+  const email = `auth-${randomUUID()}@example.test`
+  process.env.AUTH_ALLOWED_EMAILS = baseAllowlist + ',' + email
+  const sent = await request('/email-otp/send-verification-otp', {
+    email,
+    type: 'sign-in'
+  })
+  expect(sent.status).toBe(200)
+  const code = [...mail].reverse().find((item) => item.email === email)?.code
+  expect(code).toMatch(/^\d{6}$/)
+  const signed = await request('/sign-in/email-otp', { email, otp: code })
+  expect(signed.status).toBe(200)
+  return { email, code, cookie: cookies(signed), data: await signed.json() }
+}
+beforeEach(async () => {
+  await sql`TRUNCATE auth_rate_limit, auth_email_limit`
+  process.env.AUTH_ALLOWED_EMAILS = baseAllowlist
+  mail.length = 0
+})
+afterAll(async () => {
+  process.env.AUTH_ALLOWED_EMAILS = baseAllowlist
+  await sql.end()
+})
+
+test('email code creates a verified allowlisted session and cannot be reused', async () => {
+  const signed = await user()
+  const session = await request('/get-session', undefined, signed.cookie)
+  expect((await session.json()).user).toMatchObject({
+    email: signed.email,
+    emailVerified: true
+  })
+  expect(
+    (
+      await request('/sign-in/email-otp', {
+        email: signed.email,
+        otp: signed.code
+      })
+    ).status
+  ).toBe(400)
+  const denied = await request('/email-otp/send-verification-otp', {
+    email: 'unlisted@example.test',
+    type: 'sign-in'
+  })
+  const throttled = await request('/email-otp/send-verification-otp', {
+    email: signed.email,
+    type: 'sign-in'
+  })
+  expect(await throttled.json()).toEqual(await denied.json())
+  expect(mail).toHaveLength(1)
+  expect(
+    (
+      await request('/sign-up/email', {
+        name: 'Unlisted',
+        email: 'unlisted@example.test',
+        password: 'NotAllowedPassword123!'
+      })
+    ).status
+  ).toBeGreaterThanOrEqual(400)
+})
+
+test('removing an allowlisted email immediately denies protected requests and passkey enrollment', async () => {
+  const signed = await user()
+  const protectedRequest = () =>
+    handleApi(
+      new Request(origin + '/api/profile', {
+        headers: { Cookie: signed.cookie }
+      })
+    )
+  expect((await protectedRequest()).status).toBe(200)
+  process.env.AUTH_ALLOWED_EMAILS = baseAllowlist
+  expect((await protectedRequest()).status).toBe(403)
+  const list = await handleApi(
+    new Request(origin + '/api/people', {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        Cookie: signed.cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        name: 'Person',
+        personId: 525,
+        credits: ['personCastDirector']
+      })
+    })
+  )
+  expect(list.status).toBe(403)
+  expect(
+    (
+      await request(
+        '/passkey/generate-register-options',
+        undefined,
+        signed.cookie
+      )
+    ).status
+  ).toBe(401)
+})
+
+test('unverified and expired sessions cannot authorize Radarr writes', async () => {
+  const signed = await user()
+  const create = () =>
+    handleApi(
+      new Request(origin + '/api/people', {
+        method: 'POST',
+        headers: {
+          Origin: origin,
+          Cookie: signed.cookie,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          name: 'Person',
+          personId: 525,
+          credits: ['personCast']
+        })
+      })
+    )
+  await sql`UPDATE auth_user SET email_verified = false WHERE email = ${signed.email}`
+  expect((await create()).status).toBe(403)
+  await sql`UPDATE auth_session SET expires_at = now() - interval '1 day' WHERE user_id = ${signed.data.user.id}`
+  expect((await create()).status).toBe(401)
+})
+
+test('magic links and reset tokens are single-use, and reset enables password sign-in', async () => {
+  const signed = await user()
+  await sql`TRUNCATE auth_email_limit, auth_rate_limit`
+  expect(
+    (
+      await request('/sign-in/magic-link', {
+        email: signed.email,
+        callbackURL: '/profile'
+      })
+    ).status
+  ).toBe(200)
+  const link = [...mail]
+    .reverse()
+    .find((item) => item.kind === 'magic-link')!.url!
+  const first = await auth.handler(new Request(link))
+  expect(cookies(first)).toContain('session_token=')
+  const replay = await auth.handler(new Request(link))
+  expect(cookies(replay)).not.toContain('session_token=')
+  await sql`TRUNCATE auth_email_limit, auth_rate_limit`
+  expect(
+    (
+      await request('/request-password-reset', {
+        email: signed.email,
+        redirectTo: '/auth/reset-password'
+      })
+    ).status
+  ).toBe(200)
+  const reset = [...mail]
+    .reverse()
+    .find((item) => item.kind === 'reset-password')!.url!
+  const token = new URL(reset).pathname.split('/').at(-1)!
+  const newPassword = 'NewPasswordForFixture123!'
+  expect(
+    (await request('/reset-password', { token, newPassword })).status
+  ).toBe(200)
+  expect(
+    (await request('/reset-password', { token, newPassword })).status
+  ).toBe(400)
+  const password = await request('/sign-in/email', {
+    email: signed.email,
+    password: newPassword
+  })
+  expect(password.status).toBe(200)
+  expect(cookies(password)).toContain('session_token=')
+})
+
+test('off-site callbacks and cross-site OTP requests are refused', async () => {
+  const email = `links-${randomUUID()}@example.test`
+  process.env.AUTH_ALLOWED_EMAILS = baseAllowlist + ',' + email
+  for (const target of [
+    'https://evil.example',
+    '//evil.example',
+    '/.//evil.example',
+    '/\t/evil.example',
+    '/\\evil.example'
+  ]) {
+    for (const [path, field] of [
+      ['/sign-in/magic-link', 'callbackURL'],
+      ['/request-password-reset', 'redirectTo']
+    ]) {
+      await sql`TRUNCATE auth_rate_limit`
+      expect((await request(path, { email, [field]: target })).status).toBe(403)
+    }
+  }
+  const cross = await auth.handler(
+    new Request(origin + '/api/auth/email-otp/send-verification-otp', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://evil.example',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ email, type: 'sign-in' })
+    })
+  )
+  expect(cross.status).toBe(403)
+  expect(mail).toHaveLength(0)
+})
+
+test('profile photos are private, bounded, re-encoded without metadata, replaceable and removable', async () => {
+  const signed = await user()
+  const profile = (
+    method: string,
+    cookie = signed.cookie,
+    body?: Uint8Array,
+    type = 'image/jpeg'
+  ) =>
+    handleApi(
+      new Request(origin + '/api/profile/avatar', {
+        method,
+        headers: { Origin: origin, Cookie: cookie, 'Content-Type': type },
+        body: body as BodyInit | undefined
+      })
+    )
+  expect((await profile('GET', '')).status).toBe(401)
+  expect(
+    (await profile('PUT', signed.cookie, new Uint8Array(2 * 1024 * 1024 + 1)))
+      .status
+  ).toBe(413)
+  expect(
+    (
+      await profile(
+        'PUT',
+        signed.cookie,
+        new TextEncoder().encode('<svg/>'),
+        'image/svg+xml'
+      )
+    ).status
+  ).toBe(415)
+  expect(
+    (await profile('PUT', signed.cookie, new Uint8Array([1, 2, 3]))).status
+  ).toBe(400)
+  const image = await sharp({
+    create: { width: 400, height: 300, channels: 3, background: '#1f4a7a' }
+  })
+    .jpeg()
+    .withMetadata()
+    .toBuffer()
+  expect((await profile('PUT', signed.cookie, image)).status).toBe(200)
+  const fetched = await profile('GET')
+  expect(fetched.headers.get('cache-control')).toBe('no-store')
+  expect(fetched.headers.get('cross-origin-resource-policy')).toBe(
+    'same-origin'
+  )
+  const metadata = await sharp(
+    Buffer.from(await fetched.arrayBuffer())
+  ).metadata()
+  expect(metadata.width).toBe(256)
+  expect(metadata.height).toBe(256)
+  expect(metadata.exif).toBeUndefined()
+  const replaced = await profile('PUT', signed.cookie, image)
+  const version = (await replaced.json()).image
+  expect(version).toContain('/api/profile/avatar?v=')
+  const second = await user()
+  expect((await profile('GET', second.cookie)).status).toBe(404)
+  process.env.AUTH_ALLOWED_EMAILS += ',' + signed.email
+  expect((await profile('DELETE')).status).toBe(200)
+  expect((await profile('GET')).status).toBe(404)
+})
+
+test('code storage is hashed, attempts are bounded and expired codes cannot sign in', async () => {
+  const signed = await user()
+  await sql`TRUNCATE auth_email_limit, auth_rate_limit`
+  await request('/email-otp/send-verification-otp', {
+    email: signed.email,
+    type: 'sign-in'
+  })
+  const code = [...mail]
+    .reverse()
+    .find((item) => item.email === signed.email)!.code!
+  const [stored] =
+    await sql`SELECT value FROM auth_verification WHERE identifier = ${'sign-in-otp-' + signed.email} ORDER BY created_at DESC LIMIT 1`
+  expect(stored.value).not.toContain(code)
+  expect(stored.value).toMatch(/^[a-f0-9]{64}:0$/)
+  const wrong = code === '000000' ? '999999' : '000000'
+  for (let attempt = 0; attempt < 5; attempt++)
+    expect(
+      (await request('/sign-in/email-otp', { email: signed.email, otp: wrong }))
+        .status
+    ).toBe(400)
+  expect(
+    (await request('/sign-in/email-otp', { email: signed.email, otp: code }))
+      .status
+  ).toBeGreaterThanOrEqual(400)
+  await sql`TRUNCATE auth_email_limit, auth_rate_limit`
+  await request('/email-otp/send-verification-otp', {
+    email: signed.email,
+    type: 'sign-in'
+  })
+  const fresh = [...mail]
+    .reverse()
+    .find((item) => item.email === signed.email)!.code!
+  await sql`UPDATE auth_verification SET expires_at = now() - interval '1 minute' WHERE identifier = ${'sign-in-otp-' + signed.email}`
+  expect(
+    (await request('/sign-in/email-otp', { email: signed.email, otp: fresh }))
+      .status
+  ).toBe(400)
+})
+
+test('concurrent cooldown requests preserve the code and app-wide budget returns 429', async () => {
+  const email = `budget-${randomUUID()}@example.test`
+  process.env.AUTH_ALLOWED_EMAILS = baseAllowlist + ',' + email
+  const send = () =>
+    request('/email-otp/send-verification-otp', { email, type: 'sign-in' })
+  const first = await send()
+  expect(first.status).toBe(200)
+  const original = mail[0].code!
+  const responses = await Promise.all([send(), send()])
+  expect(responses.map((response) => response.status)).toEqual([200, 200])
+  expect(mail).toHaveLength(1)
+  expect(
+    (await request('/sign-in/email-otp', { email, otp: original })).status
+  ).toBe(200)
+  await sql`TRUNCATE auth_rate_limit`
+  await sql`UPDATE auth_email_limit SET count = 40 WHERE key = 'global:day'`
+  const other = `budget-${randomUUID()}@example.test`
+  process.env.AUTH_ALLOWED_EMAILS += ',' + other
+  expect(
+    (
+      await request('/email-otp/send-verification-otp', {
+        email: other,
+        type: 'sign-in'
+      })
+    ).status
+  ).toBe(429)
+})
+
+test('eligible, unlisted and throttled link requests have identical generic replies', async () => {
+  const signed = await user()
+  for (const path of ['/request-password-reset', '/sign-in/magic-link']) {
+    await sql`TRUNCATE auth_email_limit, auth_rate_limit`
+    const eligible = await request(path, { email: signed.email })
+    const unknown = await request(path, { email: 'unlisted@example.test' })
+    const throttled = await request(path, { email: signed.email })
+    expect(eligible.status).toBe(200)
+    const body = await eligible.json()
+    expect(await unknown.json()).toEqual(body)
+    expect(await throttled.json()).toEqual(body)
+  }
+})

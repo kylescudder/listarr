@@ -1,37 +1,15 @@
-import { ClerkProvider, SignInButton, UserButton, useAuth } from '@clerk/react'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { listUrl } from '../list'
-import type { Movie } from '../list'
-
-const key = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
-
+import { authClient } from '../lib/auth-client'
+import { listUrl, personCredits } from '../list'
+import type { Movie, PersonCredit } from '../list'
+const UserMenu = lazy(() =>
+  import('../components/BetterAuthUserMenu').then((m) => ({
+    default: m.BetterAuthUserMenu
+  }))
+)
 export function Home() {
-  return key ? (
-    <ClerkProvider publishableKey={key}>
-      <MemberApp />
-    </ClerkProvider>
-  ) : (
-    <Programme />
-  )
-}
-
-function MemberApp() {
-  const { getToken, isSignedIn } = useAuth()
-  return (
-    <Programme
-      getToken={getToken}
-      account={
-        isSignedIn ? (
-          <UserButton />
-        ) : (
-          <SignInButton mode='modal'>
-            <button className='quiet'>Sign in</button>
-          </SignInButton>
-        )
-      }
-    />
-  )
+  return <Programme />
 }
 
 type Result = Movie & {
@@ -50,14 +28,58 @@ async function json(url: string, init?: RequestInit) {
   return data
 }
 
-function Programme({
-  getToken,
-  account
-}: {
-  getToken?: () => Promise<string | null>
-  account?: React.ReactNode
-}) {
+function Programme() {
+  const { data: session } = authClient.useSession()
   const listDialog = useRef<HTMLDialogElement>(null)
+  const personDialog = useRef<HTMLDialogElement>(null)
+  const [person, setPerson] = useState<Result | null>(null)
+  const [credits, setCredits] = useState<PersonCredit[]>(['personCast'])
+  const [personNotice, setPersonNotice] = useState('')
+  const [personBusy, setPersonBusy] = useState(false)
+  const [personAdded, setPersonAdded] = useState(false)
+  function addPerson(item: Result) {
+    setPerson(item)
+    const defaults: Record<string, PersonCredit> = {
+      Directing: 'personCastDirector',
+      Production: 'personCastProducer',
+      Writing: 'personCastWriting',
+      Sound: 'personCastSound'
+    }
+    setCredits([defaults[item.known_for_department || ''] || 'personCast'])
+    setPersonNotice('')
+    setPersonAdded(false)
+    personDialog.current?.showModal()
+  }
+  async function createPerson() {
+    if (!person) return
+    setPersonBusy(true)
+    setPersonNotice('')
+    try {
+      const data = await json('/api/people', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          name: person.name || person.title,
+          personId: person.id,
+          credits
+        })
+      })
+      setPersonAdded(true)
+      setPersonNotice(
+        data.existing
+          ? 'This person and these credits are already in Radarr.'
+          : 'Person added to Radarr. Their films will be added on its next list sync; automatic search is off.'
+      )
+    } catch (error) {
+      setPersonNotice(
+        error instanceof Error ? error.message : 'Could not add this person.'
+      )
+    } finally {
+      setPersonBusy(false)
+    }
+  }
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('person')
   const [genre, setGenre] = useState('')
@@ -224,18 +246,10 @@ function Programme({
     setBusy(true)
     setNotice('')
     try {
-      const token = await getToken?.()
-      if (!token)
-        throw new Error(
-          key
-            ? 'Sign in first, then create your list.'
-            : 'Configure Clerk to create lists directly. You can still copy a list URL.'
-        )
       const data = await json('/api/lists', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
+          'Content-Type': 'application/json'
         },
         body: JSON.stringify({ name, ids: picks.map((m) => m.id) })
       })
@@ -374,7 +388,15 @@ function Programme({
             {picks.length}
           </span>
         </button>
-        <div className='account'>{account}</div>
+        <div className='account'>
+          {session ? (
+            <Suspense fallback={<a href='/profile'>Profile</a>}>
+              <UserMenu />
+            </Suspense>
+          ) : (
+            <a href='/auth/sign-in'>Sign in</a>
+          )}
+        </div>
       </header>
       <main>
         {profile && (
@@ -410,6 +432,15 @@ function Programme({
                     split={endpoint.includes('/person/')}
                   />
                 </h1>
+                {endpoint.includes('/person/') && (
+                  <button
+                    className='person-add'
+                    aria-label={`Add ${profile.name || profile.title} to Radarr`}
+                    onClick={() => addPerson(profile)}
+                  >
+                    Add person to Radarr
+                  </button>
+                )}
                 {endpoint.includes('/person/') && (
                   <div
                     className='credit-tabs'
@@ -529,6 +560,15 @@ function Programme({
                     </p>
                   )}
                   {credits && <p className='entry-credits'>{credits}</p>}
+                  {browsingPeople && (
+                    <button
+                      className='person-add'
+                      aria-label={`Add ${title} to Radarr`}
+                      onClick={() => addPerson(item)}
+                    >
+                      Add person to Radarr
+                    </button>
+                  )}
                   {!browsingPeople && (
                     <p className='entry-credits'>View films</p>
                   )}
@@ -675,6 +715,92 @@ function Programme({
                 />
               </label>
             )}
+          </div>
+        </div>
+      </dialog>
+      <dialog
+        ref={personDialog}
+        className='list-drawer'
+        aria-labelledby='person-heading'
+      >
+        <div className='drawer'>
+          <div className='drawer-head'>
+            <h2 id='person-heading'>
+              Add {person?.name || person?.title} to Radarr
+            </h2>
+            <button
+              className='close'
+              aria-label='Close person'
+              disabled={personBusy}
+              onClick={() => personDialog.current?.close()}
+            >
+              ×
+            </button>
+          </div>
+          <p>
+            Follow this person in Radarr. Their filmography updates
+            automatically, including new films. No film selection needed.
+          </p>
+          <fieldset className='person-credits' disabled={personBusy}>
+            <legend>Include credits</legend>
+            {Object.entries(personCredits).map(([value, label]) => (
+              <label key={value}>
+                <input
+                  type='checkbox'
+                  checked={credits.includes(value as PersonCredit)}
+                  onChange={(e) => {
+                    setCredits(
+                      e.target.checked
+                        ? [...credits, value as PersonCredit]
+                        : credits.filter((c) => c !== value)
+                    )
+                    setPersonAdded(false)
+                    setPersonNotice('')
+                  }}
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          <div className='drawer-actions'>
+            <button
+              className='create'
+              disabled={personBusy || !credits.length || personAdded}
+              onClick={createPerson}
+            >
+              {personBusy
+                ? 'Adding person…'
+                : personAdded
+                  ? 'Added to Radarr'
+                  : 'Add person to Radarr'}
+            </button>
+            {!credits.length && <p>Select at least one credit type.</p>}
+            <p>
+              Radarr adds films on its next list sync. Automatic search is off.
+            </p>
+            {!session && (
+              <p>
+                <a href='/auth/sign-in'>Sign in</a> to add this person directly.
+              </p>
+            )}
+            {personNotice && (
+              <p className='notice' role='status'>
+                {personNotice}
+              </p>
+            )}
+            <h3>Or add in Radarr</h3>
+            <p>
+              Open Settings → Import Lists → + → <strong>TMDb Person</strong>.
+              Enter this ID and select the credit types above.
+            </p>
+            <label>
+              TMDb person ID
+              <input
+                readOnly
+                value={person?.id || ''}
+                onFocus={(e) => e.target.select()}
+              />
+            </label>
           </div>
         </div>
       </dialog>

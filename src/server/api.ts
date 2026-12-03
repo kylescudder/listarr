@@ -1,6 +1,13 @@
-import { verifyToken } from '@clerk/backend'
 import { z } from 'zod'
-import { decodeList, listSchema, listUrl } from '../list'
+import { allowedEmails } from './env'
+import { isVerifiedAdmin } from './auth-policy'
+import {
+  decodeList,
+  listSchema,
+  listUrl,
+  personListSchema,
+  personCredits
+} from '../list'
 
 class ApiError extends Error {
   constructor(
@@ -49,26 +56,14 @@ async function requireOperator(request: Request) {
   const origin = process.env.APP_ORIGIN
   if (!origin || request.headers.get('origin') !== origin)
     throw new ApiError('Request must come from APP_ORIGIN.', 403)
-  const token = request.headers.get('authorization')?.replace(/^Bearer /, '')
-  if (!token) throw new ApiError('Sign in to create a list in Radarr.', 401)
-  if (!process.env.CLERK_SECRET_KEY && !process.env.CLERK_JWT_KEY)
-    throw new ApiError('Clerk is not configured on the server.', 503)
-  let subject: string
-  try {
-    const claims = await verifyToken(token, {
-      secretKey: process.env.CLERK_SECRET_KEY,
-      jwtKey: process.env.CLERK_JWT_KEY,
-      authorizedParties: [origin]
-    })
-    subject = claims.sub
-  } catch {
-    throw new ApiError('Your session expired. Sign in again.', 401)
-  }
-  if (
-    !process.env.RADARR_ALLOWED_USER_IDS?.split(',')
-      .map((s) => s.trim())
-      .includes(subject)
-  )
+  if (!request.headers.get('cookie'))
+    throw new ApiError('Sign in to create a list in Radarr.', 401)
+  const { getBetterAuth } = await import('./auth')
+  const session = await getBetterAuth().api.getSession({
+    headers: request.headers
+  })
+  if (!session) throw new ApiError('Your session expired. Sign in again.', 401)
+  if (!isVerifiedAdmin(session.user, allowedEmails()))
     throw new ApiError('This account cannot create lists in Radarr.', 403)
 }
 async function radarr(path: string, init: RequestInit = {}) {
@@ -111,20 +106,48 @@ async function excludeRadarrMovies<T extends { id: number }>(movies: T[]) {
   }
 }
 let creation: Promise<unknown> = Promise.resolve()
-async function createList(request: Request) {
+async function createList(request: Request, person = false) {
   await requireOperator(request)
-  const body = listSchema.parse(await request.json())
+  const input = await request.json()
+  const personBody = person ? personListSchema.parse(input) : null
+  const body = personBody || listSchema.parse(input)
+  const implementation = person ? 'TMDbPersonImport' : 'RadarrListImport'
+  const personFields: Record<string, unknown> = personBody
+    ? {
+        personId: String(personBody.personId),
+        ...Object.fromEntries(
+          Object.keys(personCredits).map((key) => [
+            key,
+            personBody.credits.includes(key as keyof typeof personCredits)
+          ])
+        )
+      }
+    : {}
   const origin = process.env.FEED_ORIGIN || process.env.APP_ORIGIN!
-  const url = listUrl(origin, body.ids)
+  const url = personBody
+    ? undefined
+    : listUrl(origin, listSchema.parse(input).ids)
   const run = async () => {
     const existing = (await radarr('importlist')) as {
       id: number
+      implementation: string
       fields: { name: string; value: unknown }[]
     }[]
     const found = existing.find((list) =>
-      list.fields.some(
-        (field) => field.name.toLowerCase() === 'url' && field.value === url
-      )
+      personBody
+        ? list.implementation === implementation &&
+          Object.entries(personFields).every(([key, value]) =>
+            list.fields.some(
+              (field) =>
+                field.name === key &&
+                (key === 'personId'
+                  ? String(field.value) === value
+                  : field.value === value)
+            )
+          )
+        : list.fields.some(
+            (field) => field.name.toLowerCase() === 'url' && field.value === url
+          )
     )
     if (found) return { id: found.id, url, existing: true }
     const schemas = (await radarr('importlist/schema')) as {
@@ -132,11 +155,13 @@ async function createList(request: Request) {
       fields: { name: string; value: unknown }[]
     }[]
     const schema = schemas.find(
-      (item) => item.implementation === 'RadarrListImport'
+      (item) => item.implementation === implementation
     )
     if (!schema)
       throw new ApiError(
-        'This Radarr does not support custom Radarr lists.',
+        person
+          ? 'This Radarr does not support TMDb Person lists.'
+          : 'This Radarr does not support custom Radarr lists.',
         502
       )
     const qualityProfileId = Number(process.env.RADARR_QUALITY_PROFILE_ID)
@@ -165,7 +190,13 @@ async function createList(request: Request) {
         minimumAvailability: 'released',
         tags: [],
         fields: schema.fields.map((field) =>
-          field.name.toLowerCase() === 'url' ? { ...field, value: url } : field
+          personBody
+            ? field.name in personFields
+              ? { ...field, value: personFields[field.name] }
+              : field
+            : field.name.toLowerCase() === 'url'
+              ? { ...field, value: url }
+              : field
         )
       })
     })
@@ -178,6 +209,13 @@ async function createList(request: Request) {
 export async function handleApi(request: Request): Promise<Response> {
   const url = new URL(request.url)
   try {
+    if (
+      url.pathname === '/api/profile' ||
+      url.pathname === '/api/profile/avatar'
+    ) {
+      const { handleProfile } = await import('./auth')
+      return handleProfile(request)
+    }
     if (url.pathname === '/api/health')
       return Response.json({
         ok: true,
@@ -273,6 +311,8 @@ export async function handleApi(request: Request): Promise<Response> {
         { headers: { 'Cache-Control': 'no-store' } }
       )
     }
+    if (url.pathname === '/api/people' && request.method === 'POST')
+      return Response.json(await createList(request, true))
     if (url.pathname === '/api/lists' && request.method === 'POST')
       return Response.json(await createList(request))
     return Response.json({ error: 'Not found' }, { status: 404 })

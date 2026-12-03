@@ -9,7 +9,10 @@
     "skipLibCheck": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    "types": ["bun", "vite/client"]
+    "types": ["bun", "vite/client"],
+    "paths": {
+      "@/*": ["./src/*"]
+    }
   },
-  "include": ["src", "server", "tests", "e2e", "*.ts"]
+  "include": ["src", "server", "tests", "e2e", "*.ts", "integration"]
 }

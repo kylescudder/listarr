@@ -1,28 +1,38 @@
-import { sign } from 'node:crypto'
-export function token(
-  subject = 'user_operator',
-  claims: Record<string, unknown> = {}
+import type { APIRequestContext } from '@playwright/test'
+export async function token(
+  request: APIRequestContext,
+  subject = 'user_operator'
 ) {
-  const now = Math.floor(Date.now() / 1000)
-  const head = Buffer.from(
-    JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'fixture' })
-  ).toString('base64url')
-  const body = Buffer.from(
-    JSON.stringify({
-      sub: subject,
-      iss: 'https://fixture.clerk.accounts.dev',
-      sid: 'sess_fixture',
-      azp: process.env.APP_ORIGIN,
-      iat: now,
-      nbf: now - 5,
-      exp: now + 300,
-      ...claims
-    })
-  ).toString('base64url')
-  const signature = sign(
-    'RSA-SHA256',
-    Buffer.from(`${head}.${body}`),
-    process.env.E2E_PRIVATE_KEY!
-  ).toString('base64url')
-  return `${head}.${body}.${signature}`
+  const denied = subject === 'user_other'
+  const response = await request.post('/api/auth/sign-in/email', {
+    headers: { Origin: process.env.APP_ORIGIN! },
+    data: {
+      email: denied
+        ? process.env.E2E_DENIED_USERNAME
+        : process.env.E2E_USERNAME,
+      password: denied
+        ? process.env.E2E_DENIED_PASSWORD
+        : process.env.E2E_PASSWORD
+    }
+  })
+  if (!response.ok())
+    throw new Error('Fixture password sign-in failed: ' + response.status())
+  return response
+    .headersArray()
+    .filter((header) => header.name.toLowerCase() === 'set-cookie')
+    .map((header) => header.value.split(';')[0])
+    .join('; ')
+}
+
+export async function clearAuthLimits() {
+  const { default: postgres } = await import('postgres')
+  const sql = postgres(process.env.E2E_DATABASE_URL!, {
+    max: 1,
+    onnotice: () => {}
+  })
+  try {
+    await sql`TRUNCATE auth_rate_limit`
+  } finally {
+    await sql.end()
+  }
 }

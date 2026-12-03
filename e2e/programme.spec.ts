@@ -171,7 +171,7 @@ test('handles no results, upstream failure and signed-out list creation', async 
   await page
     .getByRole('button', { name: 'Create list in Radarr', exact: true })
     .click()
-  await expect(page.getByRole('status')).toContainText('Configure Clerk')
+  await expect(page.getByRole('status')).toContainText('Sign in')
 })
 test('starts with people, filters a filmography by credit and browses studio films', async ({
   page
