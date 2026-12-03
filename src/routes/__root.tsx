@@ -1,10 +1,26 @@
-import { Outlet, createRootRoute } from '@tanstack/react-router'
+import { Outlet, createRootRoute, redirect } from '@tanstack/react-router'
 import { useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import styles from '../styles.css?url'
+import { canOpenApp } from '../lib/page-access'
 import { Document } from '../views/RootLayout'
 
 export const Route = createRootRoute({
+  beforeLoad: async ({ location }) => {
+    if (
+      location.pathname.startsWith('/auth/') ||
+      location.pathname === '/sign-in'
+    )
+      return
+    if (!(await canOpenApp())) {
+      throw redirect({
+        statusCode: 302,
+        href:
+          '/auth/sign-in?redirectTo=' +
+          encodeURIComponent(location.pathname + location.searchStr)
+      })
+    }
+  },
   head: () => ({
     meta: [
       { charSet: 'utf-8' },

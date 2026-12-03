@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './private-test'
+test.use({ trace: 'off' })
 import { showFilms } from './browse'
 
 test('hides Radarr films throughout browsing and keeps empty collections understandable', async ({

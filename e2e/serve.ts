@@ -80,11 +80,15 @@ globalThis.fetch = (async (
             known_for: [films[0]]
           },
           {
-            id: queryKey.startsWith('New director')
+            id: queryKey.startsWith('Manual director')
               ? queryKey.endsWith('desktop')
-                ? 990001
-                : 990002
-              : 525,
+                ? 990003
+                : 990004
+              : queryKey.startsWith('New director')
+                ? queryKey.endsWith('desktop')
+                  ? 990001
+                  : 990002
+                : 525,
             name: 'Christopher Nolan',
             known_for_department: 'Directing',
             profile_path: '/xuAIuYSmsUzKlUMBFGVZaWsY3DZ.jpg',

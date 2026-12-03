@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { sessionAccess } from './session-access'
 import { allowedEmails } from './env'
 import { isVerifiedAdmin } from './auth-policy'
 import {
@@ -262,6 +263,17 @@ export async function handleApi(request: Request): Promise<Response> {
       return Response.json(
         decodeList(url.searchParams.get('ids') || '').map((id) => ({ id })),
         { headers: { 'Cache-Control': 'public, max-age=300' } }
+      )
+    const access = await sessionAccess(request.headers)
+    if (access)
+      return Response.json(
+        {
+          error:
+            access === 401
+              ? 'Sign in to use Listarr.'
+              : 'This account cannot access Listarr.'
+        },
+        { status: access, headers: { 'Cache-Control': 'no-store' } }
       )
     if (url.pathname === '/api/search' && request.method === 'GET') {
       const { q, kind, page, genre, year, sort } = searchSchema.parse(

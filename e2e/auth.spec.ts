@@ -95,8 +95,8 @@ test('signs in with Better Auth, adds a person, manages a profile and signs out'
     )
   ).toBe(true)
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
-  await expect(page).toHaveURL(process.env.APP_ORIGIN! + '/')
-  await expect(page.getByRole('link', { name: /^sign in$/i })).toBeVisible()
+  await expect(page).toHaveURL(/\/auth\/sign-in/)
+  await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible()
 })
 
 test('offers email code and magic link, keeps sign-up closed and protects Profile', async ({

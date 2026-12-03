@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './private-test'
+test.use({ trace: 'off' })
 import { closeList, openList, showFilms } from './browse'
 
 test('enforces 100 picks across pages, then frees a slot and preserves it', async ({

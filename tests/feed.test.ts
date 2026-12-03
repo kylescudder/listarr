@@ -22,17 +22,15 @@ test('rejects malformed feeds rather than returning an empty list to Radarr', as
     expect(response.status).toBe(400)
   }
 })
-test('search validation rejects unbounded pages and invalid discovery fields', async () => {
-  for (const query of [
-    'page=501',
-    'genre=invalid',
-    'year=abc',
-    'sort=unknown',
-    'kind=tv'
+test('browsing APIs refuse anonymous requests before validation or upstream calls', async () => {
+  for (const path of [
+    '/api/search?page=501',
+    '/api/person/525',
+    '/api/collection/1',
+    '/api/company/1'
   ]) {
     expect(
-      (await handleApi(new Request(`http://localhost/api/search?${query}`)))
-        .status
-    ).toBe(400)
+      (await handleApi(new Request('http://localhost' + path))).status
+    ).toBe(401)
   }
 })

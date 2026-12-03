@@ -23,11 +23,15 @@ docker run --detach --name "$container" --env PORT="$port" \
 address="$(docker port "$container" "$port/tcp")"
 health="$(curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused --retry-all-errors "http://$address/api/health")"
 jq --exit-status --arg revision "$revision" '.ok == true and .revision == $revision' <<< "$health"
-homepage="$(curl --fail --silent --show-error "http://$address/")"
+gate="$(curl --silent --show-error --output /dev/null --write-out '%{http_code} %{redirect_url}' "http://$address/")"
+[[ "$gate" == "302 http://$address/auth/sign-in?redirectTo=%2F" ]]
+api_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "http://$address/api/search?q=Dune")"
+[[ "$api_status" == "401" ]]
+homepage="$(curl --fail --silent --show-error "http://$address/auth/sign-in")"
 [[ "$homepage" == *'<title>Listarr, the film directory</title>'* ]]
 # Execute the image's actual healthcheck at the configured runtime port.
 healthcheck="$(docker inspect --format '{{json .Config.Healthcheck.Test}}' "$container" | jq --exit-status --raw-output 'select(.[0] == "CMD-SHELL") | .[1]')"
 docker exec "$container" sh -c "$healthcheck"
 # Exercise the shipped native image codec used by protected profile uploads.
 docker exec "$container" bun -e 'import sharp from "sharp"; const photo = await sharp({create:{width:4,height:4,channels:3,background:"#1f4a7a"}}).jpeg().toBuffer(); if ((await sharp(photo).metadata()).format !== "jpeg") process.exit(1)'
-echo "Production image serves its UI, passes its healthcheck on port $port, and reports revision $revision."
+echo "Production image gates its homepage and browsing API, serves sign-in, passes its healthcheck on port $port, and reports revision $revision."
