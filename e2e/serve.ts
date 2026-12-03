@@ -31,7 +31,19 @@ const limits = Array.from({ length: 101 }, (_, i) => ({
   title: `Limit film ${i + 1}`
 }))
 const failedOnce = new Set<string>()
-const lists: Record<string, unknown>[] = []
+let rejectPeopleCheck = false
+const lists: Record<string, unknown>[] = [
+  {
+    id: 1,
+    name: 'RPatz',
+    implementation: 'TMDbPersonImport',
+    enabled: true,
+    fields: [
+      { name: 'personId', value: '11288' },
+      { name: 'personCast', value: true }
+    ]
+  }
+]
 globalThis.fetch = (async (
   input: Parameters<typeof fetch>[0],
   init?: RequestInit
@@ -45,6 +57,10 @@ globalThis.fetch = (async (
   )
   if (url.hostname === 'api.themoviedb.org') {
     const queryKey = url.searchParams.get('query') || ''
+    if (queryKey.startsWith('people-check-') && !failedOnce.has(queryKey)) {
+      failedOnce.add(queryKey)
+      rejectPeopleCheck = true
+    }
     if (queryKey.startsWith('retry-') && !failedOnce.has(queryKey)) {
       failedOnce.add(queryKey)
       return Response.json({}, { status: 503 })
@@ -58,7 +74,17 @@ globalThis.fetch = (async (
       return Response.json({
         results: [
           {
-            id: 525,
+            id: 11288,
+            name: 'Robert Pattinson',
+            known_for_department: 'Acting',
+            known_for: [films[0]]
+          },
+          {
+            id: queryKey.startsWith('New director')
+              ? queryKey.endsWith('desktop')
+                ? 990001
+                : 990002
+              : 525,
             name: 'Christopher Nolan',
             known_for_department: 'Directing',
             profile_path: '/xuAIuYSmsUzKlUMBFGVZaWsY3DZ.jpg',
@@ -201,6 +227,14 @@ globalThis.fetch = (async (
     })
   }
   if (url.hostname === 'radarr.fixture') {
+    if (
+      url.pathname === '/api/v3/importlist' &&
+      !init?.method &&
+      rejectPeopleCheck
+    ) {
+      rejectPeopleCheck = false
+      return Response.json({}, { status: 503 })
+    }
     if (url.pathname === '/api/v3/movie') {
       if (
         init?.headers &&

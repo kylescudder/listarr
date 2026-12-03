@@ -67,6 +67,10 @@ function Programme() {
         })
       })
       setPersonAdded(true)
+      if (resultKind === 'person') {
+        setResults((current) => current.filter((item) => item.id !== person.id))
+        setRadarrFiltered(true)
+      }
       setPersonNotice(
         data.existing
           ? 'This person and these credits are already in Radarr.'
@@ -489,7 +493,9 @@ function Programme() {
           </p>
         )}
         {!loading && !error && radarrFiltered && (
-          <p className='radarr-note'>Films already in Radarr are hidden.</p>
+          <p className='radarr-note'>
+            {browsingPeople ? 'People' : 'Films'} already in Radarr are hidden.
+          </p>
         )}
         {error ? (
           <div role='alert' className='message'>

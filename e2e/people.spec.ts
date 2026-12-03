@@ -38,3 +38,62 @@ test('adds a person without choosing films and provides manual Radarr setup', as
     .click()
   await expect(dialog).toBeVisible()
 })
+
+test('hides existing person lists in popular people, search and later pages, and retries failed checks', async ({
+  page
+}, info) => {
+  await page.goto('/')
+  const hidden = page.getByRole('heading', {
+    name: 'Robert Pattinson',
+    exact: true
+  })
+  const available = page.getByRole('heading', {
+    name: 'Christopher Nolan',
+    exact: true
+  })
+  await expect(available).toBeVisible()
+  await expect(hidden).toHaveCount(0)
+  await expect(
+    page.getByText('People already in Radarr are hidden.')
+  ).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Add Robert Pattinson to Radarr' })
+  ).toHaveCount(0)
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(page.getByText('Page 2 of 2', { exact: true })).toBeVisible()
+  await expect(available).toBeVisible()
+  await expect(hidden).toHaveCount(0)
+  await page.getByLabel('Search TMDB').fill('Robert')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Results for “Robert”' })
+  ).toBeVisible()
+  await expect(available).toBeVisible()
+  await expect(hidden).toHaveCount(0)
+  await page.reload()
+  await expect(available).toBeVisible()
+  await expect(hidden).toHaveCount(0)
+  await page.screenshot({
+    path: info.outputPath('existing-person-hidden.png'),
+    fullPage: true
+  })
+
+  await page.getByLabel('Search TMDB').fill(`people-check-${info.project.name}`)
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText(
+    'Could not check people already in Radarr'
+  )
+  await expect(available).toHaveCount(0)
+  await page.screenshot({
+    path: info.outputPath('people-check-error.png'),
+    fullPage: true
+  })
+  await page.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(available).toBeVisible()
+  await expect(hidden).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.screenshot({
+    path: info.outputPath('people-check-recovered.png'),
+    fullPage: true
+  })
+})

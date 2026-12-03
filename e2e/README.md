@@ -30,6 +30,12 @@ only that film verifies the filtered empty state. `tests/radarr.test.ts` also ch
 fresh library membership, downloaded/unmonitored films, optional configuration,
 URL bases and rejected/unreachable/malformed Radarr responses at the API boundary.
 
+Person browsing also checks Radarr TMDb Person import lists by `personId`,
+including a custom-named `RPatz` list for Robert Pattinson. Desktop and mobile
+checks cover popular results, search, pagination, reload, failed checks and retry.
+The authenticated journey uses a different person ID per project and verifies
+that adding a person hides their card immediately and after search/reload.
+
 ## Coverage
 
 | Journey                              | Automated checks                                                                                                                                                                               |
