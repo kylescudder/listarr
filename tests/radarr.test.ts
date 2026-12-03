@@ -25,7 +25,10 @@ function configure(failure?: 'http' | 'network') {
         return Response.json({ parts: movies })
       return Response.json({ results: movies, total_pages: 3 })
     }
-    expect(url.href).toBe('http://radarr.fixture/radarr/api/v3/movie')
+    expect([
+      'http://radarr.fixture/radarr/api/v3/movie',
+      'http://radarr.fixture/radarr/api/v3/importlist'
+    ]).toContain(url.href)
     expect(init?.headers).toMatchObject({ 'X-Api-Key': 'test-secret' })
     if (failure === 'network') throw new Error('Connection refused')
     return Response.json(library, { status: failure === 'http' ? 401 : 200 })
@@ -94,4 +97,76 @@ test('shows a retryable error for rejected, unreachable, malformed or incomplete
   configure()
   delete process.env.RADARR_API_KEY
   expect((await request('/api/search')).status).toBe(502)
+})
+
+test('hides people already in TMDb Person import lists by ID regardless of name, credits or enabled state', async () => {
+  configure()
+  const upstream = globalThis.fetch
+  let lists: unknown = [
+    {
+      name: 'RPatz',
+      implementation: 'TMDbPersonImport',
+      enabled: true,
+      fields: [
+        { name: 'personId', value: '10' },
+        { name: 'personCast', value: true }
+      ]
+    },
+    {
+      implementation: 'TMDbPersonImport',
+      enabled: false,
+      fields: [{ name: 'personId', value: 20 }]
+    },
+    {
+      implementation: 'RadarrListImport',
+      fields: [{ name: 'personId', value: 30 }]
+    }
+  ]
+  globalThis.fetch = (async (input, init) => {
+    if (String(input).endsWith('/api/v3/importlist')) {
+      expect(init?.headers).toMatchObject({ 'X-Api-Key': 'test-secret' })
+      return Response.json(lists)
+    }
+    return upstream(input, init)
+  }) as typeof fetch
+  for (const path of [
+    '/api/search?kind=person',
+    '/api/search?kind=person&q=Robert&page=2'
+  ]) {
+    const response = await request(path)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toMatchObject({
+      results: [movies[2]],
+      total_pages: 3,
+      radarrFiltered: true
+    })
+  }
+  lists = []
+  expect(
+    (await (await request('/api/search?kind=person')).json()).results
+  ).toEqual(movies)
+  lists = movies.map((movie) => ({
+    implementation: 'TMDbPersonImport',
+    fields: [{ name: 'personId', value: movie.id }]
+  }))
+  expect(await (await request('/api/search?kind=person')).json()).toMatchObject(
+    { results: [], total_pages: 3 }
+  )
+})
+
+test('person browsing reports retryable Radarr errors instead of showing unfiltered people', async () => {
+  for (const failure of ['http', 'network', undefined] as const) {
+    configure(failure)
+    // This fixture supplies movie-shaped data instead of import lists.
+    const response = await request('/api/search?kind=person')
+    expect(response.status).toBe(502)
+    expect(await response.json()).toEqual({
+      error:
+        'Could not check people already in Radarr. Check RADARR_URL and RADARR_API_KEY, then try again.'
+    })
+  }
+  configure()
+  delete process.env.RADARR_API_KEY
+  expect((await request('/api/search?kind=person')).status).toBe(502)
 })

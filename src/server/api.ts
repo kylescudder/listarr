@@ -105,6 +105,43 @@ async function excludeRadarrMovies<T extends { id: number }>(movies: T[]) {
     radarrFiltered: true
   }
 }
+// Match TMDb IDs rather than operator-chosen list names or credit selections.
+async function excludeRadarrPeople<T extends { id: number }>(people: T[]) {
+  if (!process.env.RADARR_URL && !process.env.RADARR_API_KEY)
+    return { results: people, radarrFiltered: false }
+  const existing = new Set<number>()
+  try {
+    const lists = z
+      .array(
+        z.object({
+          implementation: z.string(),
+          fields: z
+            .array(z.object({ name: z.string(), value: z.unknown() }))
+            .default([])
+        })
+      )
+      .parse(await radarr('importlist'))
+    for (const list of lists) {
+      if (list.implementation !== 'TMDbPersonImport') continue
+      const field = list.fields.find((field) => field.name === 'personId')
+      existing.add(
+        z
+          .union([z.string(), z.number()])
+          .pipe(z.coerce.number<string | number>().int().positive())
+          .parse(field?.value)
+      )
+    }
+  } catch {
+    throw new ApiError(
+      'Could not check people already in Radarr. Check RADARR_URL and RADARR_API_KEY, then try again.',
+      502
+    )
+  }
+  return {
+    results: people.filter((person) => !existing.has(person.id)),
+    radarrFiltered: true
+  }
+}
 let creation: Promise<unknown> = Promise.resolve()
 async function createList(request: Request, person = false) {
   await requireOperator(request)
@@ -256,7 +293,9 @@ export async function handleApi(request: Request): Promise<Response> {
       return Response.json(
         kind === 'movie'
           ? { ...result, ...(await excludeRadarrMovies(result.results)) }
-          : result,
+          : kind === 'person'
+            ? { ...result, ...(await excludeRadarrPeople(result.results)) }
+            : result,
         { headers: { 'Cache-Control': 'no-store' } }
       )
     }

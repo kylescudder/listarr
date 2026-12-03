@@ -24,6 +24,8 @@ test('signs in with Better Auth, adds a person, manages a profile and signs out'
     .fill(process.env.E2E_PASSWORD!)
   await page.getByRole('button', { name: /^sign in$/i }).click()
   await expect(page).toHaveURL(process.env.APP_ORIGIN! + '/')
+  await page.getByLabel('Search TMDB').fill(`New director ${info.project.name}`)
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page
     .getByRole('button', { name: 'Add Christopher Nolan to Radarr' })
     .click()
@@ -41,6 +43,33 @@ test('signs in with Better Auth, adds a person, manages a profile and signs out'
   ).toBeDisabled()
   await page.screenshot({
     path: info.outputPath('person-added.png'),
+    fullPage: true
+  })
+  await dialog.getByRole('button', { name: 'Close person' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Anne Hathaway', exact: true })
+  ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Christopher Nolan', exact: true })
+  ).toHaveCount(0)
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Anne Hathaway', exact: true })
+  ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Christopher Nolan', exact: true })
+  ).toHaveCount(0)
+  await page.reload()
+  await page.getByLabel('Search TMDB').fill(`New director ${info.project.name}`)
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Anne Hathaway', exact: true })
+  ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Christopher Nolan', exact: true })
+  ).toHaveCount(0)
+  await page.screenshot({
+    path: info.outputPath('added-person-hidden.png'),
     fullPage: true
   })
   await page.goto('/profile')
