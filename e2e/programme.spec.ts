@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './private-test'
+test.use({ trace: 'off' })
 test('builds a programme, restores the draft and exports a Radarr feed', async ({
   page
 }, info) => {
@@ -143,7 +144,7 @@ test('explores people and collections, paginates and applies discovery filters',
     fullPage: true
   })
 })
-test('handles no results, upstream failure and signed-out list creation', async ({
+test('handles no results, upstream failure and authenticated list creation', async ({
   page
 }, info) => {
   await page.goto('/')
@@ -171,7 +172,7 @@ test('handles no results, upstream failure and signed-out list creation', async 
   await page
     .getByRole('button', { name: 'Create list in Radarr', exact: true })
     .click()
-  await expect(page.getByRole('status')).toContainText('Sign in')
+  await expect(page.getByRole('status')).toContainText(/created|already|added/i)
 })
 test('starts with people, filters a filmography by credit and browses studio films', async ({
   page

@@ -21,12 +21,6 @@ export function AuthPage() {
         <BetterAuthUIProvider>
           <Auth path={path} className='w-full text-left' />
         </BetterAuthUIProvider>
-        <p className='text-muted-foreground text-center text-sm'>
-          Browse people and export film lists without signing in.{' '}
-          <Link to='/' className='underline underline-offset-4'>
-            Back to Listarr
-          </Link>
-        </p>
       </main>
     </div>
   )

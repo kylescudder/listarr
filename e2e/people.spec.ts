@@ -1,9 +1,14 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './private-test'
+test.use({ trace: 'off' })
 
 test('adds a person without choosing films and provides manual Radarr setup', async ({
   page
 }, info) => {
   await page.goto('/')
+  await page
+    .getByLabel('Search TMDB')
+    .fill(`Manual director ${info.project.name}`)
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page
     .getByRole('button', { name: 'Add Christopher Nolan to Radarr' })
     .click()
@@ -11,14 +16,18 @@ test('adds a person without choosing films and provides manual Radarr setup', as
     name: 'Add Christopher Nolan to Radarr'
   })
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByLabel('TMDb person ID')).toHaveValue('525')
+  await expect(dialog.getByLabel('TMDb person ID')).toHaveValue(
+    info.project.name === 'desktop' ? '990003' : '990004'
+  )
   await expect(dialog.getByLabel('Directing', { exact: true })).toBeChecked()
   await expect(dialog.getByLabel('Acting', { exact: true })).not.toBeChecked()
   await expect(dialog.getByText('TMDb Person', { exact: true })).toBeVisible()
   await dialog
     .getByRole('button', { name: 'Add person to Radarr', exact: true })
     .click()
-  await expect(dialog.getByRole('status')).toContainText('Sign in')
+  await expect(dialog.getByRole('status')).toContainText(
+    /created|already|added/i
+  )
   await expect(page.getByRole('button', { name: 'Your list 0' })).toBeVisible()
   expect(
     await page.evaluate(
@@ -30,13 +39,13 @@ test('adds a person without choosing films and provides manual Radarr setup', as
     fullPage: true
   })
   await dialog.getByRole('button', { name: 'Close person' }).click()
+  await page.getByRole('button', { name: 'Anne Hathaway', exact: true }).click()
   await page
-    .getByRole('button', { name: 'Christopher Nolan', exact: true })
+    .getByRole('button', { name: 'Add Anne Hathaway to Radarr' })
     .click()
-  await page
-    .getByRole('button', { name: 'Add Christopher Nolan to Radarr' })
-    .click()
-  await expect(dialog).toBeVisible()
+  await expect(
+    page.getByRole('dialog', { name: 'Add Anne Hathaway to Radarr' })
+  ).toBeVisible()
 })
 
 test('hides existing person lists in popular people, search and later pages, and retries failed checks', async ({

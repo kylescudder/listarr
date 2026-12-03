@@ -16,7 +16,7 @@ bun run db:migrate
 bun run dev
 ```
 
-Open http://127.0.0.1:3211. Set `TMDB_READ_TOKEN` to the API Read Access Token from your TMDB account. This stays on the server. Browsing and list URL export are public. Configure the runtime authentication settings below before starting the server.
+Open http://127.0.0.1:3211. Set `TMDB_READ_TOKEN` to the API Read Access Token from your TMDB account. This stays on the server. The directory and list URL export require an allowlisted sign-in. Signed-out page requests redirect to `/auth/sign-in`; browsing APIs return 401 (or 403 for an ineligible session). Configure the runtime authentication settings below before starting the server.
 
 ## Checks
 
@@ -54,7 +54,7 @@ docker run --rm --env-file .env -e HOST=0.0.0.0 -p 3211:3211 listarr
 
 The migration command must receive the owner role URL; the running app should receive its restricted runtime role URL. Production requires HTTPS and `BETTER_AUTH_URL` equal to `APP_ORIGIN`. The Brevo sender domain must already be authenticated. No host, DNS or mail-provider changes are made by this code change.
 
-Set `APP_ORIGIN` to the public HTTPS origin. Route that hostname to port 3211. Set `FEED_ORIGIN` if Radarr needs an internal URL, for example `http://listarr:3211`. Radarr must be able to reach `/api/feed` without an interactive login; leave this route outside any reverse-proxy login gate. The feed contains only the film IDs already in its URL and is intentionally public. Search is also public; apply edge rate limiting if exposing a shared TMDB token to the internet.
+Set `APP_ORIGIN` to the public HTTPS origin. Route that hostname to port 3211. Set `FEED_ORIGIN` if Radarr needs an internal URL, for example `http://listarr:3211`. Radarr must be able to reach `/api/feed` without an interactive login; leave this route outside any reverse-proxy login gate. The feed contains only the film IDs already in its URL and is intentionally public. Search and all browsing APIs require a verified, currently allowlisted session. `/api/health`, `/api/feed` and the sign-in/recovery endpoints remain available without a session for machine access and authentication.
 
 No host, DNS, existing Compose stack or real Radarr is changed by installing this repository. Add the service to your stack and configure secrets before deploying. Pin a SHA image tag to roll back. `/api/health` reports the image revision.
 
@@ -80,7 +80,7 @@ Pick up to 100 films across result pages and give the programme a name.
 
 Better Auth owns PostgreSQL-backed sessions. `/auth/sign-in` defaults to password and offers email code, magic link and passkey sign-in. Open sign-up is disabled; allowlisted addresses create their account by email code or magic link, then can set a password from Profile. `/profile` manages names, an app-owned photo, password and passkeys, and sign-out. Codes expire after ten minutes and five attempts; links are single-use. Email is delivered through Brevo with persistent recipient and application budgets.
 
-Only direct Radarr creation and profile management require sign-in. Every protected server request checks the session, verified email and current `AUTH_ALLOWED_EMAILS`. Removing an address revokes access on its next request. An empty allowlist denies everyone. Sessions last seven days, refresh daily, and require a fresh sign-in for sensitive passkey operations. Unlisted email requests receive the same generic response as eligible requests without sending mail. Old `/sign-in` links redirect to `/auth/sign-in`.
+All application pages, browsing APIs, Radarr creation and profile management require sign-in. Only the authentication pages are visible when signed out. Health and immutable Radarr feeds remain sessionless machine endpoints. Every protected server request checks the session, verified email and current `AUTH_ALLOWED_EMAILS`. Removing an address revokes access on its next request. An empty allowlist denies everyone. Sessions last seven days, refresh daily, and require a fresh sign-in for sensitive passkey operations. Unlisted email requests receive the same generic response as eligible requests without sending mail. Old `/sign-in` links redirect to `/auth/sign-in`.
 
 ## Runtime configuration
 

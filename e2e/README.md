@@ -16,7 +16,7 @@ service credentials and origins are replaced in the child
 environment. The harness needs local Postgres tools (Homebrew Postgres on macOS). It runs authentication integration tests before Playwright. No real Radarr writes, deployment, live service restart or UDMS
 integration is involved. A free loopback port isolates concurrent worktrees.
 
-Browser contexts start empty for each test. The two damaged-draft tests deliberately
+Browser contexts start empty for each test. Browsing journeys obtain a real seeded allowlisted session through the password API; access tests start signed out. Session expiry and removed-allowlist cases verify denial before page HTML or browse data is returned. The two damaged-draft tests deliberately
 write corrupt browser storage as their input; persistence tests otherwise pick
 through the actual UI. Fixture films have no posters, exercising the app's real
 placeholder rendering without live image traffic. TMDB pages contain distinct
@@ -26,7 +26,7 @@ a repeated credit and an adult result to check merge, deduplication and exclusio
 
 Radarr fixtures include a monitored film with no file, mixed into discovery,
 search, subsequent pages, credits and collection results. A collection containing
-only that film verifies the filtered empty state. `tests/radarr.test.ts` also checks
+only that film verifies the filtered empty state. `integration/auth.test.ts` also checks
 fresh library membership, downloaded/unmonitored films, optional configuration,
 URL bases and rejected/unreachable/malformed Radarr responses at the API boundary.
 
@@ -44,7 +44,7 @@ that adding a person hides their card immediately and after search/reload.
 | People / collections / discovery     | Expand people and collection results, cast + crew, duplicate/adult exclusion, genre + year + sort propagated to upstream, discovery filters ignored for text searches                          |
 | Picking and limits                   | Add/remove from posters and the list drawer, 100 real UI picks, reject 101st across pages, remove then replace, reload all 100, export exact IDs                                               |
 | Drafts and validation                | Name and picks survive reload, removal survives reload, malformed JSON and invalid IDs recover, empty selection disables export/create, blank name disables create                             |
-| Public snapshot URL                  | Public browse/pick/export, signed-out direct-create explanation, sorted public feed, deduplicated IDs, old URL immutable after draft edits, malformed and oversized feeds rejected             |
+| Public snapshot URL                  | Authenticated browse/pick/export, signed-out page redirects and API denial, sorted public feed, deduplicated IDs, old URL immutable after draft edits, malformed and oversized feeds rejected  |
 | Allowed direct creation (HTTP)       | Real Better Auth password sign-in, signed cookie and verified email allowlist; safe Radarr payload checked by upstream fixture; resulting URL is anonymously readable                          |
 | Denied direct creation (HTTP)        | Missing/invalid/tampered session cookies, denied user and wrong request origin; invalid name/IDs/size                                                                                          |
 | Duplicate creation / recovery (HTTP) | Same selection, reordered/duplicate IDs and renamed draft return existing list; simultaneous identical requests create once; failed Radarr POST followed by successful retry of same selection |
