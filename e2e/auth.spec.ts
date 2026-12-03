@@ -54,6 +54,12 @@ test('signs in with Better Auth, adds a person, manages a profile and signs out'
     path: info.outputPath('better-auth-profile.png'),
     fullPage: true
   })
+  await page.getByRole('button', { name: 'Save changes' }).first().click()
+  await expect(page.getByText('Profile updated successfully')).toBeVisible()
+  await page.screenshot({
+    path: info.outputPath('profile-updated-toast.png'),
+    fullPage: true
+  })
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth

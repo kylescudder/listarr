@@ -9,6 +9,8 @@ import type {
   ReactNode
 } from 'react'
 
+import { Toaster } from '@/components/ui/sonner'
+
 import { ErrorToaster } from './error-toaster'
 
 declare module '@better-auth-ui/core' {
@@ -45,6 +47,7 @@ export function AuthProvider({ children, ...config }: AuthProviderProps) {
       {children}
 
       <ErrorToaster />
+      <Toaster />
     </AuthProviderPrimitive>
   )
 }
