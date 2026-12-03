@@ -5,8 +5,6 @@ ENV HUSKY=0
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 COPY . .
-ARG VITE_CLERK_PUBLISHABLE_KEY
-ENV VITE_CLERK_PUBLISHABLE_KEY=$VITE_CLERK_PUBLISHABLE_KEY
 RUN bun run typecheck && bun run build
 
 FROM ${BUN_IMAGE} AS runtime
@@ -15,7 +13,9 @@ ENV NODE_ENV=production HUSKY=0 HOST=0.0.0.0 PORT=3211
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production --ignore-scripts
 COPY --from=build /app/dist ./dist
-COPY server/production.ts ./server/production.ts
+COPY server/ ./server/
+COPY src/server/ ./src/server/
+COPY drizzle/ ./drizzle/
 ARG LISTARR_REVISION=development
 ENV LISTARR_REVISION=$LISTARR_REVISION
 LABEL org.opencontainers.image.source="https://github.com/kylescudder/listarr"

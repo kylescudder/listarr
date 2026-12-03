@@ -1,21 +1,22 @@
 import { test, expect } from '@playwright/test'
-import { token } from './auth'
+import { token, clearAuthLimits } from './auth'
+test.beforeEach(clearAuthLimits)
 test('creates an authorised Radarr list once and rejects denied or failed requests', async ({
   request
 }) => {
   const headers = {
     Origin: process.env.APP_ORIGIN!,
-    Authorization: `Bearer ${token()}`
+    Cookie: await token(request)
   }
   const data = { name: 'Space season', ids: [157336, 438631] }
   const unauth = await request.post('/api/lists', {
     data,
-    headers: { Origin: process.env.APP_ORIGIN! }
+    headers: { Origin: process.env.APP_ORIGIN!, Cookie: '' }
   })
   expect(unauth.status()).toBe(401)
   const denied = await request.post('/api/lists', {
     data,
-    headers: { ...headers, Authorization: `Bearer ${token('user_other')}` }
+    headers: { ...headers, Cookie: await token(request, 'user_other') }
   })
   expect(denied.status()).toBe(403)
   const crossOrigin = await request.post('/api/lists', {
@@ -43,20 +44,17 @@ test('creates an authorised Radarr list once and rejects denied or failed reques
   expect(invalid.status()).toBe(400)
 })
 
-test('verifies expiry, signature and authorised party before contacting Radarr', async ({
+test('refuses invalid or tampered session cookies before contacting Radarr', async ({
   request
 }) => {
-  for (const bearer of [
-    'not-a-token',
-    token('user_operator', { exp: Math.floor(Date.now() / 1000) - 600 }),
-    token('user_operator', { azp: 'https://evil.example' }),
-    token().slice(0, -8) + 'tampered'
+  const valid = await token(request)
+  for (const cookie of [
+    '',
+    'listarr-auth.session_token=not-a-session',
+    valid.replace(/.$/, 'x')
   ]) {
     const result = await request.post('/api/lists', {
-      headers: {
-        Origin: process.env.APP_ORIGIN!,
-        Authorization: `Bearer ${bearer}`
-      },
+      headers: { Origin: process.env.APP_ORIGIN!, Cookie: cookie },
       data: { name: 'Forbidden', ids: [1] }
     })
     expect(result.status()).toBe(401)
@@ -68,7 +66,7 @@ test('recovers after Radarr rejection and deduplicates reordered and concurrent 
 }) => {
   const headers = {
     Origin: process.env.APP_ORIGIN!,
-    Authorization: `Bearer ${token()}`
+    Cookie: await token(request)
   }
   const failed = await request.post('/api/lists', {
     headers,
@@ -121,7 +119,7 @@ test('rejects invalid lists and anonymous feeds without credentials', async ({
   expect(await feed.json()).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }])
   const headers = {
     Origin: process.env.APP_ORIGIN!,
-    Authorization: `Bearer ${token()}`
+    Cookie: await token(request)
   }
   for (const data of [
     { name: 'Empty', ids: [] },
@@ -142,4 +140,75 @@ test('rejects invalid lists and anonymous feeds without credentials', async ({
   ]) {
     expect((await request.get(`/api/search?${query}`)).status()).toBe(400)
   }
+})
+
+test('registers native person lists with credit choices and safely retries', async ({
+  request
+}) => {
+  const headers = {
+    Origin: process.env.APP_ORIGIN!,
+    Cookie: await token(request)
+  }
+  const data = {
+    name: 'Fixture director',
+    personId: 707,
+    credits: ['personCastDirector']
+  }
+  expect(
+    (
+      await request.post('/api/people', {
+        data,
+        headers: { Origin: process.env.APP_ORIGIN!, Cookie: '' }
+      })
+    ).status()
+  ).toBe(401)
+  expect(
+    (
+      await request.post('/api/people', {
+        data,
+        headers: { ...headers, Cookie: await token(request, 'user_other') }
+      })
+    ).status()
+  ).toBe(403)
+  expect(
+    (
+      await request.post('/api/people', {
+        data,
+        headers: { ...headers, Origin: 'https://evil.example' }
+      })
+    ).status()
+  ).toBe(403)
+  for (const invalid of [
+    { ...data, personId: -1 },
+    { ...data, credits: [] },
+    { ...data, credits: ['invalid'] },
+    { ...data, name: '' }
+  ])
+    expect(
+      (await request.post('/api/people', { data: invalid, headers })).status()
+    ).toBe(400)
+  const responses = await Promise.all(
+    [1, 2].map(() => request.post('/api/people', { data, headers }))
+  )
+  expect(responses.map((r) => r.status())).toEqual([200, 200])
+  const results = await Promise.all(responses.map((r) => r.json()))
+  expect(results.map((r) => r.existing).sort()).toEqual([false, true])
+  expect(results[0].id).toBe(results[1].id)
+  const repeated = await request.post('/api/people', { data, headers })
+  expect((await repeated.json()).existing).toBe(true)
+  const different = await request.post('/api/people', {
+    data: { ...data, credits: ['personCast'] },
+    headers
+  })
+  expect((await different.json()).id).not.toBe(results[0].id)
+  const failed = await request.post('/api/people', {
+    data: { ...data, name: 'Reject this list', personId: 3894 },
+    headers
+  })
+  expect(failed.status()).toBe(502)
+  const recovered = await request.post('/api/people', {
+    data: { ...data, name: 'Christian Bale', personId: 3894 },
+    headers
+  })
+  expect(recovered.status()).toBe(200)
 })

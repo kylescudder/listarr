@@ -1,0 +1,128 @@
+import { test, expect } from '@playwright/test'
+import { clearAuthLimits } from './auth'
+
+// Do not record password entry or retain auth traces. Screenshots show only
+// public sign-in controls or the authenticated application after login.
+test.use({ video: 'off', trace: 'off' })
+test.beforeEach(clearAuthLimits)
+
+test('signs in with Better Auth, adds a person, manages a profile and signs out', async ({
+  page
+}, info) => {
+  await page.goto('/auth/sign-in')
+  await expect(page.getByRole('link', { name: /sign up/i })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /passkey/i })).toBeVisible()
+  await page.screenshot({
+    path: info.outputPath('better-auth-sign-in.png'),
+    fullPage: true
+  })
+  await page
+    .getByLabel('Email', { exact: true })
+    .fill(process.env.E2E_USERNAME!)
+  await page
+    .getByLabel('Password', { exact: true })
+    .fill(process.env.E2E_PASSWORD!)
+  await page.getByRole('button', { name: /^sign in$/i }).click()
+  await expect(page).toHaveURL(process.env.APP_ORIGIN! + '/')
+  await page
+    .getByRole('button', { name: 'Add Christopher Nolan to Radarr' })
+    .click()
+  const dialog = page.getByRole('dialog', {
+    name: 'Add Christopher Nolan to Radarr'
+  })
+  await dialog
+    .getByRole('button', { name: 'Add person to Radarr', exact: true })
+    .click()
+  await expect(dialog.getByRole('status')).toContainText(
+    /Person added to Radarr|already in Radarr/
+  )
+  await expect(
+    dialog.getByRole('button', { name: 'Added to Radarr', exact: true })
+  ).toBeDisabled()
+  await page.screenshot({
+    path: info.outputPath('person-added.png'),
+    fullPage: true
+  })
+  await page.goto('/profile')
+  await expect(
+    page.getByRole('heading', { name: 'Your profile', exact: true })
+  ).toBeVisible()
+  await expect(
+    page.getByText('Passkeys', { exact: true }).first()
+  ).toBeVisible()
+  await page.screenshot({
+    path: info.outputPath('better-auth-profile.png'),
+    fullPage: true
+  })
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    )
+  ).toBe(true)
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await expect(page).toHaveURL(process.env.APP_ORIGIN! + '/')
+  await expect(page.getByRole('link', { name: /^sign in$/i })).toBeVisible()
+})
+
+test('offers email code and magic link, keeps sign-up closed and protects Profile', async ({
+  page
+}, info) => {
+  await page.goto('/auth/sign-up')
+  await expect(page).toHaveURL(/\/auth\/sign-in/)
+  await page.getByRole('link', { name: /email code/i }).click()
+  await expect(page.getByLabel('Email', { exact: true })).toBeVisible()
+  await page.screenshot({
+    path: info.outputPath('better-auth-email-code.png'),
+    fullPage: true
+  })
+  await page.goto('/auth/magic-link')
+  await expect(page.getByLabel('Email', { exact: true })).toBeVisible()
+  await page.screenshot({
+    path: info.outputPath('better-auth-magic-link.png'),
+    fullPage: true
+  })
+  await page.goto('/profile')
+  await expect(page).toHaveURL(/\/auth\/sign-in\?redirectTo=%2Fprofile/)
+})
+
+test('asks for a fresh sign-in before enrolling a passkey and returns to Profile', async ({
+  page
+}, info) => {
+  const { token } = await import('./auth')
+  await token(page.request)
+  const session = await (await page.request.get('/api/auth/get-session')).json()
+  const { default: postgres } = await import('postgres')
+  const sql = postgres(process.env.E2E_DATABASE_URL!, {
+    max: 1,
+    onnotice: () => {}
+  })
+  try {
+    await sql`UPDATE auth_session SET created_at = now() - interval '2 hours' WHERE user_id = ${session.user.id}`
+  } finally {
+    await sql.end()
+  }
+  await page.goto('/profile')
+  await page.getByRole('button', { name: /^add passkey$/i }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: /^add passkey$/i }).click()
+  await expect(
+    dialog.getByRole('button', { name: /sign in again/i })
+  ).toBeVisible()
+  await page.screenshot({
+    path: info.outputPath('passkey-reauthentication.png'),
+    fullPage: true
+  })
+  await dialog.getByRole('button', { name: /sign in again/i }).click()
+  await expect(page).toHaveURL(/\/auth\/sign-in\?/)
+  await page
+    .getByLabel('Email', { exact: true })
+    .fill(process.env.E2E_USERNAME!)
+  await page
+    .getByLabel('Password', { exact: true })
+    .fill(process.env.E2E_PASSWORD!)
+  await page.getByRole('button', { name: /^sign in$/i }).click()
+  await expect(page).toHaveURL(process.env.APP_ORIGIN! + '/profile')
+  await expect(
+    page.getByRole('heading', { name: 'Your profile', exact: true })
+  ).toBeVisible()
+})

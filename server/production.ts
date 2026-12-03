@@ -1,3 +1,5 @@
+import { readEnv } from '../src/server/env'
+readEnv()
 import path from 'node:path'
 const root = path.resolve('dist/client')
 const app = (await import(path.resolve('dist/server/server.js'))).default as {
@@ -6,7 +8,7 @@ const app = (await import(path.resolve('dist/server/server.js'))).default as {
 const server = Bun.serve({
   hostname: process.env.HOST || '127.0.0.1',
   port: Number(process.env.PORT || 3211),
-  maxRequestBodySize: 16384,
+  maxRequestBodySize: 2 * 1024 * 1024,
   async fetch(request) {
     const url = new URL(request.url)
     if (['GET', 'HEAD'].includes(request.method)) {

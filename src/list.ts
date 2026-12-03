@@ -26,3 +26,22 @@ export function decodeList(value: string) {
 export function listUrl(origin: string, ids: number[]) {
   return `${origin}/api/feed?ids=${encodeList(ids)}`
 }
+
+export const personCredits = {
+  personCast: 'Acting',
+  personCastDirector: 'Directing',
+  personCastProducer: 'Producing',
+  personCastSound: 'Sound',
+  personCastWriting: 'Writing'
+} as const
+export type PersonCredit = keyof typeof personCredits
+export const personListSchema = z.object({
+  name: listSchema.shape.name,
+  personId: z.number().int().positive().max(2147483647),
+  credits: z
+    .array(
+      z.enum(Object.keys(personCredits) as [PersonCredit, ...PersonCredit[]])
+    )
+    .min(1)
+    .max(5)
+})

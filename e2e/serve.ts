@@ -217,6 +217,18 @@ globalThis.fetch = (async (
           implementation: 'RadarrListImport',
           configContract: 'RadarrListSettings',
           fields: [{ name: 'url', value: '' }]
+        },
+        {
+          implementation: 'TMDbPersonImport',
+          configContract: 'TMDbPersonSettings',
+          fields: [
+            'personId',
+            'personCast',
+            'personCastDirector',
+            'personCastProducer',
+            'personCastSound',
+            'personCastWriting'
+          ].map((name) => ({ name, value: name === 'personId' ? '' : false }))
         }
       ])
     if (init?.method === 'POST') {
@@ -233,6 +245,30 @@ globalThis.fetch = (async (
           { error: 'Invalid Radarr contract' },
           { status: 400 }
         )
+      if (body.implementation === 'TMDbPersonImport') {
+        const fields = Object.fromEntries(
+          body.fields.map((field: { name: string; value: unknown }) => [
+            field.name,
+            field.value
+          ])
+        )
+        if (
+          body.configContract !== 'TMDbPersonSettings' ||
+          !/^[1-9][0-9]*$/.test(fields.personId) ||
+          ![
+            'personCast',
+            'personCastDirector',
+            'personCastProducer',
+            'personCastSound',
+            'personCastWriting'
+          ].some((key) => fields[key] === true) ||
+          fields.url !== undefined
+        )
+          return Response.json(
+            { error: 'Invalid person contract' },
+            { status: 400 }
+          )
+      }
       if (body.name === 'Reject this list')
         return Response.json({ error: 'fixture error' }, { status: 500 })
       const list = { ...body, id: lists.length + 1 }
@@ -241,6 +277,8 @@ globalThis.fetch = (async (
     }
     return Response.json(lists)
   }
+  if (url.hostname === 'api.brevo.com')
+    return Response.json({ messageId: 'fixture-only' })
   if (['127.0.0.1', 'localhost'].includes(url.hostname))
     return realFetch(input, init)
   throw new Error(`Unexpected outbound host: ${url.hostname}`)

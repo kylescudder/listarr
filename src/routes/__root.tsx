@@ -1,4 +1,6 @@
 import { Outlet, createRootRoute } from '@tanstack/react-router'
+import { useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import styles from '../styles.css?url'
 import { Document } from '../views/RootLayout'
 
@@ -33,6 +35,15 @@ export const Route = createRootRoute({
       }
     ]
   }),
-  component: Outlet,
+  component: AppRoot,
   shellComponent: Document
 })
+
+function AppRoot() {
+  const [client] = useState(() => new QueryClient())
+  return (
+    <QueryClientProvider client={client}>
+      <Outlet />
+    </QueryClientProvider>
+  )
+}
