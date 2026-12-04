@@ -149,6 +149,71 @@ test('an address outside the allowlist cannot sign in, even with the right passw
   await expect(page).toHaveURL(/\/auth\/sign-in/)
 })
 
+test('a wrong password is refused without a session, and the right one still works', async ({
+  page
+}, info) => {
+  await page.goto('/auth/sign-in')
+  await page
+    .getByLabel('Email', { exact: true })
+    .fill(process.env.E2E_USERNAME!)
+  await page
+    .getByLabel('Password', { exact: true })
+    .fill('not-the-password-' + info.project.name)
+  await page.getByRole('button', { name: /^sign in$/i }).click()
+  await expect(page.getByText('Invalid email or password')).toBeVisible()
+  await expect(page).toHaveURL(/\/auth\/sign-in/)
+  await expect(page.getByLabel('Search TMDB')).toHaveCount(0)
+  await page.screenshot({
+    path: info.outputPath('wrong-password-refused.png'),
+    fullPage: true
+  })
+  expect(
+    (await page.context().cookies()).some((c) =>
+      c.name.includes('session_token')
+    )
+  ).toBe(false)
+  expect((await page.request.get('/api/search?q=Dune')).status()).toBe(401)
+
+  await page
+    .getByLabel('Password', { exact: true })
+    .fill(process.env.E2E_PASSWORD!)
+  await page.getByRole('button', { name: /^sign in$/i }).click()
+  await expect(page).toHaveURL(process.env.APP_ORIGIN! + '/')
+  await expect(page.getByLabel('Search TMDB')).toBeVisible()
+})
+
+test('a signed-in session survives closing and reopening the browser', async ({
+  browser,
+  page
+}) => {
+  const { token } = await import('./auth')
+  await token(page.request)
+  await page.goto('/')
+  await expect(page.getByLabel('Search TMDB')).toBeVisible()
+  // A persistent cookie (not a browser-session cookie) lasting about the
+  // seven-day session, so a restarted browser keeps it.
+  const session = (await page.context().cookies()).find((c) =>
+    c.name.includes('session_token')
+  )
+  const days = ((session?.expires ?? -1) * 1000 - Date.now()) / 86400000
+  expect(days).toBeGreaterThan(6.9)
+  expect(days).toBeLessThanOrEqual(7)
+  expect(session?.httpOnly).toBe(true)
+
+  // Kept in memory only; nothing about the session is written to disk.
+  const state = await page.context().storageState()
+  await page.context().close()
+  const reopened = await browser.newContext({ storageState: state })
+  try {
+    const again = await reopened.newPage()
+    await again.goto('/')
+    await expect(again).toHaveURL(process.env.APP_ORIGIN! + '/')
+    await expect(again.getByLabel('Search TMDB')).toBeVisible()
+  } finally {
+    await reopened.close()
+  }
+})
+
 test('offers email code and magic link, keeps sign-up closed and protects Profile', async ({
   page
 }, info) => {
