@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { clearAuthLimits, token } from './auth'
+import { clearAuthLimits, sessionIssuedBeforeRemoval, token } from './auth'
 test.use({ video: 'off', trace: 'off' })
 test.beforeEach(clearAuthLimits)
 
@@ -53,12 +53,20 @@ test('signed-out visitors only see sign-in, including direct links and expired s
 test('removed allowlist access is rejected before page HTML or browsing data is returned', async ({
   request
 }) => {
-  const cookie = await token(request, 'user_other')
+  const cookie = sessionIssuedBeforeRemoval()
+  // Precondition: the session itself is still live and belongs to the removed
+  // address, so a refusal below comes from the allowlist, not a bad cookie.
+  const session = await (
+    await request.get('/api/auth/get-session', { headers: { Cookie: cookie } })
+  ).json()
+  expect(session?.user?.email).toBe(process.env.E2E_DENIED_USERNAME)
   const response = await request.get('/', {
     headers: { Cookie: cookie },
     maxRedirects: 0
   })
   expect(response.status()).toBe(302)
+  expect(response.headers().location).toMatch(/^\/auth\/sign-in/)
+  expect(await response.text()).not.toContain('Search TMDB')
   expect(
     (
       await request.get('/api/search?q=Dune', { headers: { Cookie: cookie } })

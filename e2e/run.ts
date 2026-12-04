@@ -2,11 +2,15 @@
 //
 // 1. Starts a throwaway Postgres cluster (initdb in a temp dir, free port),
 //    unless E2E_DATABASE_URL already names a disposable local database.
-// 2. Migrates it and seeds a throwaway, verified password user. The random
-//    credentials exist only in this process and the Playwright child.
+// 2. Migrates it and seeds throwaway, verified password users: an allowlisted
+//    operator, and a denied user holding a session issued before their
+//    address was removed from the allowlist (see e2e/removed-session.ts).
+//    The random credentials exist only in this process and its children.
 // 3. Builds the app, then runs Playwright. playwright.config.ts starts the
 //    production server against the throwaway database on a free port.
-// 4. Stops the cluster and deletes its directory, even on failure.
+// 4. Writes evidence and, for a full run, fails if any test failed, was
+//    skipped, was flaky or went missing (e2e/verify-results.ts).
+// 5. Stops the cluster and deletes its directory, even on failure.
 //
 // No production data, accounts or secrets are used.
 import { spawn, spawnSync } from 'node:child_process'
@@ -17,6 +21,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { hashPassword } from 'better-auth/crypto'
 import postgres from 'postgres'
+import { issueSessionBeforeRemoval } from './removed-session'
 
 // Per-repository settings.
 const DATABASE_NAME = 'listarr_e2e'
@@ -156,6 +161,14 @@ try {
 
   const port = await freePort()
   const origin = `http://127.0.0.1:${port}`
+  const secret = randomBytes(32).toString('hex')
+  const removedSession = await issueSessionBeforeRemoval({
+    databaseUrl,
+    origin,
+    secret,
+    email: denied.email,
+    password: denied.password
+  })
   const environment = {
     ...process.env,
     E2E_PORT: String(port),
@@ -165,6 +178,7 @@ try {
     E2E_PASSWORD: user.password,
     E2E_DENIED_USERNAME: denied.email,
     E2E_DENIED_PASSWORD: denied.password,
+    E2E_REMOVED_SESSION_COOKIE: removedSession,
     RADARR_URL: 'http://radarr.fixture',
     RADARR_API_KEY: 'fixture-only',
     RADARR_QUALITY_PROFILE_ID: '1',
@@ -179,15 +193,17 @@ try {
     DATABASE_URL: databaseUrl,
     APP_ORIGIN: origin,
     BETTER_AUTH_URL: origin,
-    BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
+    BETTER_AUTH_SECRET: secret,
     BREVO_API_KEY: 'e2e-unused',
     AUTH_EMAIL_FROM: 'e2e@example.test',
+    // The denied user's address has now been removed.
     AUTH_ALLOWED_EMAILS: user.email
   }
   run(['bun', 'test', 'integration'], environment)
+  const filters = process.argv.slice(2)
   const child = spawn(
     'bunx',
-    ['--no-install', 'playwright', 'test', ...process.argv.slice(2)],
+    ['--no-install', 'playwright', 'test', ...filters],
     { stdio: 'inherit', env: environment }
   )
 
@@ -215,10 +231,16 @@ try {
       2
     )
   )
-  exitCode = await new Promise<number>((resolve) =>
+  const playwrightCode = await new Promise<number>((resolve) =>
     child.on('exit', (code) => resolve(code ?? 1))
   )
+  // Evidence is written for failed runs too. Either step failing throws, so
+  // the run cannot pass without its evidence or with an incomplete suite.
   run(['bun', 'e2e/evidence.ts'])
+  // A filtered run is a developer convenience; only full runs must prove
+  // that nothing was skipped, retried or silently dropped.
+  if (!filters.length) run(['bun', 'e2e/verify-results.ts'])
+  exitCode = playwrightCode
 } catch (error) {
   console.error(error instanceof Error ? error.message : error)
 } finally {
