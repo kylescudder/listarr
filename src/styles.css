@@ -663,9 +663,6 @@
     background: var(--blue-deep);
     border-color: var(--blue-deep);
   }
-  .copy {
-    padding: 12px;
-  }
   .drawer-actions p {
     font-size: 13px;
     line-height: 1.55;
