@@ -7,7 +7,9 @@ import {
   test
 } from 'bun:test'
 import { randomUUID } from 'node:crypto'
+import { hashPassword } from 'better-auth/crypto'
 import sharp from 'sharp'
+import { authAccount, authUser } from '../src/server/auth-schema'
 import { createListarrAuth } from '../src/server/auth-factory'
 import { db, sql } from '../src/server/db'
 import { allowedEmails } from '../src/server/env'
@@ -146,6 +148,79 @@ test('removing an allowlisted email immediately denies protected requests and pa
       )
     ).status
   ).toBe(401)
+})
+
+test('sign-in is refused, without starting a session, for removed or unverified addresses', async () => {
+  const password = 'Disposable Password123!'
+  async function credentialUser(email: string, emailVerified: boolean) {
+    const id = randomUUID()
+    await db
+      .insert(authUser)
+      .values({ id, name: 'Fixture', email, emailVerified })
+    await db.insert(authAccount).values({
+      id: randomUUID(),
+      accountId: id,
+      providerId: 'credential',
+      userId: id,
+      password: await hashPassword(password)
+    })
+    return id
+  }
+  const sessionsFor = async (userId: string) =>
+    (await sql`SELECT 1 FROM auth_session WHERE user_id = ${userId}`).length
+  const removedEmail = `removed-${randomUUID()}@example.test`
+  const unverifiedEmail = `unverified-${randomUUID()}@example.test`
+  const memberEmail = `member-${randomUUID()}@example.test`
+  const removed = await credentialUser(removedEmail, true)
+  const unverified = await credentialUser(unverifiedEmail, false)
+  const member = await credentialUser(memberEmail, true)
+  process.env.AUTH_ALLOWED_EMAILS =
+    baseAllowlist + ',' + unverifiedEmail + ',' + memberEmail
+
+  // A wrong password still gets the ordinary answer, so the refusal below
+  // reveals nothing to someone who does not hold the credential.
+  expect(
+    (
+      await request('/sign-in/email', {
+        email: removedEmail,
+        password: 'not-the-password'
+      })
+    ).status
+  ).toBe(401)
+  // Better Auth refuses unverified passwords itself ("Email not verified");
+  // the session hook is what stops the address outside the allowlist.
+  for (const [email, userId, message] of [
+    [removedEmail, removed, 'This account does not have access.'],
+    [unverifiedEmail, unverified, 'Email not verified']
+  ] as const) {
+    await sql`TRUNCATE auth_rate_limit`
+    const refused = await request('/sign-in/email', { email, password })
+    expect(refused.status).toBe(403)
+    expect((await refused.json()).message).toBe(message)
+    expect(cookies(refused)).not.toContain('session_token=')
+    expect(await sessionsFor(userId)).toBe(0)
+  }
+
+  // Removing an address revokes sign-in for an account that used to work.
+  await sql`TRUNCATE auth_rate_limit`
+  const allowed = await request('/sign-in/email', {
+    email: memberEmail,
+    password
+  })
+  expect(allowed.status).toBe(200)
+  expect(cookies(allowed)).toContain('session_token=')
+  process.env.AUTH_ALLOWED_EMAILS = baseAllowlist
+  await sql`TRUNCATE auth_rate_limit`
+  const revoked = await request('/sign-in/email', {
+    email: memberEmail,
+    password
+  })
+  expect(revoked.status).toBe(403)
+  expect((await revoked.json()).message).toBe(
+    'This account does not have access.'
+  )
+  expect(cookies(revoked)).not.toContain('session_token=')
+  expect(await sessionsFor(member)).toBe(1)
 })
 
 test('unverified and expired sessions cannot authorize Radarr writes', async () => {
