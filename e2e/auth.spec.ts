@@ -99,6 +99,36 @@ test('signs in with Better Auth, adds a person, manages a profile and signs out'
   await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible()
 })
 
+test('an address outside the allowlist cannot sign in, even with the right password', async ({
+  page
+}, info) => {
+  await page.goto('/auth/sign-in')
+  await page
+    .getByLabel('Email', { exact: true })
+    .fill(process.env.E2E_DENIED_USERNAME!)
+  await page
+    .getByLabel('Password', { exact: true })
+    .fill(process.env.E2E_DENIED_PASSWORD!)
+  await page.getByRole('button', { name: /^sign in$/i }).click()
+  await expect(
+    page.getByText('This account does not have access.')
+  ).toBeVisible()
+  await expect(page).toHaveURL(/\/auth\/sign-in/)
+  await expect(page.getByLabel('Search TMDB')).toHaveCount(0)
+  await page.screenshot({
+    path: info.outputPath('outside-allowlist-refused.png'),
+    fullPage: true
+  })
+  expect(
+    (await page.context().cookies()).some((c) =>
+      c.name.includes('session_token')
+    )
+  ).toBe(false)
+  expect((await page.request.get('/api/search?q=Dune')).status()).toBe(401)
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/auth\/sign-in/)
+})
+
 test('offers email code and magic link, keeps sign-up closed and protects Profile', async ({
   page
 }, info) => {
