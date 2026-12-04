@@ -65,8 +65,10 @@ that adding a person hides their card immediately and after search/reload.
 | Radarr creation in the browser       | Exact created and already-in-Radarr messages; first Radarr attempt rejected with picks, name and reload kept, then retry creates; feed URL readable                                            |
 | Adding a person in the browser       | Exact added message; rejected first attempt keeps the dialog open, retry adds, person hidden after search and reload                                                                           |
 | Sign-out and empty allowlist         | Replaying the cookie after sign-out gets 401; an empty allowlist denies browsing, profile and Radarr writes and sends no email (integration)                                                   |
+| Password and saved sessions          | Wrong password shows an error with no session cookie and API 401, then the right password works; the session cookie is persistent (~7 days, HttpOnly) and survives a new browser context       |
+| Keyboard (desktop)                   | Enter searches; Space and Enter toggle a film with focus kept; list and person dialogs open with focus inside, Space toggles a credit, Escape closes and returns focus                         |
 
-API-only cases run once in the desktop project: repeating them under a mobile
+API-only cases (`lists.spec.ts`) and keyboard journeys (`keyboard.spec.ts`) run once in the desktop project: repeating them under a mobile
 viewport adds no coverage. UI cases run in both Chromium projects. Tests have no
 retries; failures remain failures. CI forbids focused tests, and ESLint rejects
 `.only`, `.skip`, `.todo` and `.fixme` in test folders. After a full (unfiltered)

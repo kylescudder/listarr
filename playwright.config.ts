@@ -30,7 +30,8 @@ export default defineConfig({
     },
     {
       name: 'mobile',
-      testIgnore: '**/lists.spec.ts',
+      // API-only and keyboard journeys add nothing at a phone viewport.
+      testIgnore: ['**/lists.spec.ts', '**/keyboard.spec.ts'],
       use: {
         viewport: { width: 390, height: 844 },
         video: {
