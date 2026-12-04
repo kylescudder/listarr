@@ -25,8 +25,8 @@ test('adds a person without choosing films and provides manual Radarr setup', as
   await dialog
     .getByRole('button', { name: 'Add person to Radarr', exact: true })
     .click()
-  await expect(dialog.getByRole('status')).toContainText(
-    /created|already|added/i
+  await expect(dialog.getByRole('status')).toHaveText(
+    'Person added to Radarr. Their films will be added on its next list sync; automatic search is off.'
   )
   await expect(page.getByRole('button', { name: 'Your list 0' })).toBeVisible()
   expect(

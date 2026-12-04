@@ -150,6 +150,42 @@ test('removing an allowlisted email immediately denies protected requests and pa
   ).toBe(401)
 })
 
+test('an empty allowlist denies every session and sends no sign-in email', async () => {
+  const signed = await user()
+  const get = (path: string) =>
+    handleApi(
+      new Request(origin + path, { headers: { Cookie: signed.cookie } })
+    )
+  expect((await get('/api/profile')).status).toBe(200)
+  process.env.AUTH_ALLOWED_EMAILS = ''
+  expect((await get('/api/search?q=Dune')).status).toBe(403)
+  expect((await get('/api/person/525')).status).toBe(403)
+  expect((await get('/api/profile')).status).toBe(403)
+  const list = await handleApi(
+    new Request(origin + '/api/lists', {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        Cookie: signed.cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ name: 'Denied', ids: [157336] })
+    })
+  )
+  expect(list.status).toBe(403)
+  await sql`TRUNCATE auth_rate_limit, auth_email_limit`
+  const sent = mail.length
+  expect(
+    (
+      await request('/email-otp/send-verification-otp', {
+        email: signed.email,
+        type: 'sign-in'
+      })
+    ).status
+  ).toBe(200)
+  expect(mail.length).toBe(sent)
+})
+
 test('sign-in is refused, without starting a session, for removed or unverified addresses', async () => {
   const password = 'Disposable Password123!'
   async function credentialUser(email: string, emailVerified: boolean) {

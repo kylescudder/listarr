@@ -36,6 +36,13 @@ only that film verifies the filtered empty state. `integration/auth.test.ts` als
 fresh library membership, downloaded/unmonitored films, optional configuration,
 URL bases and rejected/unreachable/malformed Radarr responses at the API boundary.
 
+The fixture Radarr answers only the routes Listarr uses (`GET movie`,
+`GET importlist`, `GET importlist/schema`, `POST importlist`), requires the API
+key on every request and returns 404 for anything else, so a wrong path or a
+missing key fails loudly. It rejects the first import for each "Flaky" film or
+director ID and accepts the next. Desktop and mobile use different IDs, so the
+shared fixture state never decides which message a test sees.
+
 Person browsing also checks Radarr TMDb Person import lists by `personId`,
 including a custom-named `RPatz` list for Robert Pattinson. Desktop and mobile
 checks cover popular results, search, pagination, reload, failed checks and retry.
@@ -55,6 +62,9 @@ that adding a person hides their card immediately and after search/reload.
 | Denied direct creation (HTTP)        | Missing/invalid/tampered session cookies, denied user and wrong request origin; invalid name/IDs/size                                                                                          |
 | Duplicate creation / recovery (HTTP) | Same selection, reordered/duplicate IDs and renamed draft return existing list; simultaneous identical requests create once; failed Radarr POST followed by successful retry of same selection |
 | Upstream failure / recovery          | Empty search, TMDB 503 and 429, successful subsequent search; real Try again button recovers transient 503 without losing picks; Radarr rejection gives 502 and queue remains usable           |
+| Radarr creation in the browser       | Exact created and already-in-Radarr messages; first Radarr attempt rejected with picks, name and reload kept, then retry creates; feed URL readable                                            |
+| Adding a person in the browser       | Exact added message; rejected first attempt keeps the dialog open, retry adds, person hidden after search and reload                                                                           |
+| Sign-out and empty allowlist         | Replaying the cookie after sign-out gets 401; an empty allowlist denies browsing, profile and Radarr writes and sends no email (integration)                                                   |
 
 API-only cases run once in the desktop project: repeating them under a mobile
 viewport adds no coverage. UI cases run in both Chromium projects. Tests have no
@@ -95,6 +105,6 @@ attachments. Generated inventory is not a claim of visual inspection.
   deployment networking and reverse-proxy authentication are not exercised.
 - Mobile is a Chromium viewport, not physical-device or iOS Safari coverage.
 - Network timeouts, malformed upstream JSON, missing Radarr schema/configuration,
-  an empty operator allowlist, clipboard denial, browser storage quota denial and
+  clipboard denial, browser storage quota denial and
   cross-tab draft behavior are not currently covered by this suite.
 - The harness provisions and migrates an ephemeral PostgreSQL database; it never uses production data.

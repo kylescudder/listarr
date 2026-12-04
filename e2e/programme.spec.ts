@@ -144,7 +144,7 @@ test('explores people and collections, paginates and applies discovery filters',
     fullPage: true
   })
 })
-test('handles no results, upstream failure and authenticated list creation', async ({
+test('shows no results and upstream failures from TMDB', async ({
   page
 }, info) => {
   await page.goto('/')
@@ -165,14 +165,6 @@ test('handles no results, upstream failure and authenticated list creation', asy
     path: info.outputPath('upstream-failure.png'),
     fullPage: true
   })
-  await page.getByLabel('Search TMDB').fill('Dune')
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await page.getByRole('button', { name: 'Add Dune', exact: true }).click()
-  await page.getByRole('button', { name: /^Your list/ }).click()
-  await page
-    .getByRole('button', { name: 'Create list in Radarr', exact: true })
-    .click()
-  await expect(page.getByRole('status')).toContainText(/created|already|added/i)
 })
 test('starts with people, filters a filmography by credit and browses studio films', async ({
   page

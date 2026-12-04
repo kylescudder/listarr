@@ -7,7 +7,8 @@ test.use({ video: 'off', trace: 'off' })
 test.beforeEach(clearAuthLimits)
 
 test('signs in with Better Auth, adds a person, manages a profile and signs out', async ({
-  page
+  page,
+  request
 }, info) => {
   await page.goto('/auth/sign-in')
   await expect(page.getByRole('link', { name: /sign up/i })).toHaveCount(0)
@@ -35,8 +36,8 @@ test('signs in with Better Auth, adds a person, manages a profile and signs out'
   await dialog
     .getByRole('button', { name: 'Add person to Radarr', exact: true })
     .click()
-  await expect(dialog.getByRole('status')).toContainText(
-    /Person added to Radarr|already in Radarr/
+  await expect(dialog.getByRole('status')).toHaveText(
+    'Person added to Radarr. Their films will be added on its next list sync; automatic search is off.'
   )
   await expect(
     dialog.getByRole('button', { name: 'Added to Radarr', exact: true })
@@ -94,9 +95,28 @@ test('signs in with Better Auth, adds a person, manages a profile and signs out'
       () => document.documentElement.scrollWidth <= innerWidth
     )
   ).toBe(true)
+  const signedIn = (await page.context().cookies())
+    .map((cookie) => `${cookie.name}=${cookie.value}`)
+    .join('; ')
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expect(page).toHaveURL(/\/auth\/sign-in/)
   await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible()
+  // Signing out ends the session on the server: replaying its cookie fails.
+  expect(
+    (
+      await request.get('/api/search?q=Dune', {
+        headers: { Cookie: signedIn }
+      })
+    ).status()
+  ).toBe(401)
+  expect(
+    (
+      await request.post('/api/lists', {
+        headers: { Origin: process.env.APP_ORIGIN!, Cookie: signedIn },
+        data: { name: 'After sign-out', ids: [157336] }
+      })
+    ).status()
+  ).toBe(401)
 })
 
 test('an address outside the allowlist cannot sign in, even with the right password', async ({
