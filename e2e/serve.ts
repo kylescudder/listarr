@@ -32,6 +32,22 @@ const limits = Array.from({ length: 101 }, (_, i) => ({
 }))
 const failedOnce = new Set<string>()
 let rejectPeopleCheck = false
+// Each viewport gets its own IDs so state in this shared fixture never makes
+// one project's assertions depend on whether the other has already run.
+const projectId = (query: string, [desktop, mobile]: [number, number]) =>
+  query.endsWith('desktop') ? desktop : mobile
+const directorIds: Record<string, [number, number]> = {
+  'New director': [990001, 990002],
+  'Manual director': [990003, 990004],
+  'Flaky director': [990005, 990006]
+}
+// Radarr rejects the first list or person import for these IDs, then accepts
+// a retry, to exercise recovery in the browser.
+const flakyFilmIds: [number, number] = [880011, 880012]
+const flakyIds = new Set([
+  ...flakyFilmIds.map(String),
+  ...directorIds['Flaky director'].map(String)
+])
 const lists: Record<string, unknown>[] = [
   {
     id: 1,
@@ -80,15 +96,12 @@ globalThis.fetch = (async (
             known_for: [films[0]]
           },
           {
-            id: queryKey.startsWith('Manual director')
-              ? queryKey.endsWith('desktop')
-                ? 990003
-                : 990004
-              : queryKey.startsWith('New director')
-                ? queryKey.endsWith('desktop')
-                  ? 990001
-                  : 990002
-                : 525,
+            id: (() => {
+              const prefix = Object.keys(directorIds).find((key) =>
+                queryKey.startsWith(key)
+              )
+              return prefix ? projectId(queryKey, directorIds[prefix]) : 525
+            })(),
             name: 'Christopher Nolan',
             known_for_department: 'Directing',
             profile_path: '/xuAIuYSmsUzKlUMBFGVZaWsY3DZ.jpg',
@@ -192,6 +205,18 @@ globalThis.fetch = (async (
     const query = url.searchParams.get('query')
     const page = Number(url.searchParams.get('page') || 1)
     if (query === 'rate-limited') return Response.json({}, { status: 429 })
+    if (query?.startsWith('flaky-'))
+      return Response.json({
+        results: [
+          {
+            id: projectId(query, flakyFilmIds),
+            title: 'Flaky film',
+            release_date: '2020-01-01',
+            poster_path: null
+          }
+        ],
+        total_pages: 1
+      })
     if (query === 'limit')
       return Response.json({
         results: limits.slice((page - 1) * 100, page * 100),
@@ -231,25 +256,21 @@ globalThis.fetch = (async (
     })
   }
   if (url.hostname === 'radarr.fixture') {
-    if (
-      url.pathname === '/api/v3/importlist' &&
-      !init?.method &&
-      rejectPeopleCheck
-    ) {
-      rejectPeopleCheck = false
-      return Response.json({}, { status: 503 })
-    }
-    if (url.pathname === '/api/v3/movie') {
-      if (
-        init?.headers &&
-        new Headers(init.headers).get('X-Api-Key') !== 'fixture-only'
-      )
-        return Response.json({}, { status: 401 })
+    if (new Headers(init?.headers).get('X-Api-Key') !== 'fixture-only')
+      return Response.json({}, { status: 401 })
+    const route = `${init?.method || 'GET'} ${url.pathname}`
+    if (route === 'GET /api/v3/movie')
       return Response.json([
         { id: 1, tmdbId: owned.id, hasFile: false, monitored: true }
       ])
+    if (route === 'GET /api/v3/importlist') {
+      if (rejectPeopleCheck) {
+        rejectPeopleCheck = false
+        return Response.json({}, { status: 503 })
+      }
+      return Response.json(lists)
     }
-    if (url.pathname.endsWith('/schema'))
+    if (route === 'GET /api/v3/importlist/schema')
       return Response.json([
         {
           implementation: 'RadarrListImport',
@@ -269,8 +290,8 @@ globalThis.fetch = (async (
           ].map((name) => ({ name, value: name === 'personId' ? '' : false }))
         }
       ])
-    if (init?.method === 'POST') {
-      const body = JSON.parse(String(init.body))
+    if (route === 'POST /api/v3/importlist') {
+      const body = JSON.parse(String(init?.body))
       if (
         body.enabled !== true ||
         body.enableAuto !== true ||
@@ -309,11 +330,24 @@ globalThis.fetch = (async (
       }
       if (body.name === 'Reject this list')
         return Response.json({ error: 'fixture error' }, { status: 500 })
+      const target = body.fields.find(
+        (field: { name: string }) =>
+          field.name === 'personId' || field.name === 'url'
+      )?.value
+      const ids =
+        body.implementation === 'TMDbPersonImport'
+          ? [String(target)]
+          : (new URL(String(target)).searchParams.get('ids') || '').split(',')
+      const flaky = ids.find((id) => flakyIds.has(id))
+      if (flaky && !failedOnce.has('radarr-' + flaky)) {
+        failedOnce.add('radarr-' + flaky)
+        return Response.json({ error: 'fixture outage' }, { status: 503 })
+      }
       const list = { ...body, id: lists.length + 1 }
       lists.push(list)
       return Response.json(list)
     }
-    return Response.json(lists)
+    return Response.json({ error: 'Unknown Radarr route' }, { status: 404 })
   }
   if (url.hostname === 'api.brevo.com')
     return Response.json({ messageId: 'fixture-only' })
