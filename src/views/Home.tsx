@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { authClient } from '../lib/auth-client'
 import { DRAFT_KEY } from '../lib/draft'
-import { listUrl, personCredits } from '../list'
+import { personCredits } from '../list'
 import type { Movie, PersonCredit } from '../list'
 const UserMenu = lazy(() =>
   import('../components/BetterAuthUserMenu').then((m) => ({
@@ -229,23 +229,6 @@ function Programme() {
       setPicks(picks.filter((p) => p.id !== movie.id))
     else if (picks.length < 100) setPicks([...picks, movie])
     else setFull(true)
-  }
-  async function copy() {
-    const url = listUrl(
-      window.location.origin,
-      picks.map((m) => m.id)
-    )
-    setFeed(url)
-    try {
-      await navigator.clipboard.writeText(url)
-      setNotice(
-        'List URL copied. Add it in Radarr → Settings → Import Lists → Custom Lists.'
-      )
-    } catch {
-      setNotice(
-        'Copy the list URL below into Radarr → Settings → Import Lists → Custom Lists.'
-      )
-    }
   }
   async function create() {
     setBusy(true)
@@ -699,9 +682,6 @@ function Programme() {
               onClick={create}
             >
               {busy ? 'Creating list…' : 'Create list in Radarr'}
-            </button>
-            <button className='copy' disabled={!picks.length} onClick={copy}>
-              Copy Radarr list URL
             </button>
             <p>
               Radarr adds these films on its next list sync. It won’t search for

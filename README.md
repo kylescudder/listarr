@@ -16,7 +16,7 @@ bun run db:migrate
 bun run dev
 ```
 
-Open http://127.0.0.1:3211. Set `TMDB_READ_TOKEN` to the API Read Access Token from your TMDB account. This stays on the server. The directory and list URL export require an allowlisted sign-in. Signed-out page requests redirect to `/auth/sign-in`; browsing APIs return 401 (or 403 for an ineligible session). Configure the runtime authentication settings below before starting the server.
+Open http://127.0.0.1:3211. Set `TMDB_READ_TOKEN` to the API Read Access Token from your TMDB account. This stays on the server. The directory and Radarr list creation require an allowlisted sign-in. Signed-out page requests redirect to `/auth/sign-in`; browsing APIs return 401 (or 403 for an ineligible session). Configure the runtime authentication settings below before starting the server.
 
 ## Checks
 
@@ -68,12 +68,11 @@ Direct addition uses the same sign-in and operator allowlist as film lists. With
 
 Start with people, or switch to films, studios or collections, then choose **View films**. People include both cast and crew credits with duplicates removed; use Acting or Directing to narrow their filmography. Studio results show the company’s films with pagination. Leave the search box empty to discover by genre, release year and sort order. These discovery filters do not apply to text searches.
 
-Pagination follows TMDB’s original pages, so a page can be shorter or empty after filtering; use Next to continue. Existing saved drafts and exported list snapshots are preserved.
+Pagination follows TMDB’s original pages, so a page can be shorter or empty after filtering; use Next to continue. Existing saved drafts and Radarr lists are preserved.
 
 Pick up to 100 films across result pages and give the programme a name.
 
-- **Copy Radarr list URL** exports a snapshot. In Radarr, choose Settings → Import Lists → Custom Lists and paste the URL.
-- **Create list in Radarr** registers that same snapshot using the configured root folder and quality profile. Films are enabled for automatic addition on Radarr's next sync, monitored as movies only, with **Search on Add off**. This does not trigger an immediate sync, search or download. Existing Radarr monitoring and RSS behaviour still applies.
+- **Create list in Radarr** registers a snapshot of the selection as a Radarr custom list, using the configured root folder and quality profile. Films are enabled for automatic addition on Radarr's next sync, monitored as movies only, with **Search on Add off**. This does not trigger an immediate sync, search or download. Existing Radarr monitoring and RSS behaviour still applies.
 - Retrying the same film selection returns the existing list rather than creating another. Renaming the draft does not rename an existing Radarr list. Editing the selection produces a new snapshot; existing lists keep their original films.
 
 ## Sign-in

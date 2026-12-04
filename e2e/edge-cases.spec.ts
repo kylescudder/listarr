@@ -7,10 +7,8 @@ test('enforces 100 picks across pages, then frees a slot and preserves it', asyn
 }) => {
   test.setTimeout(90000)
   await page.goto('/')
-  const copy = page.getByRole('button', { name: 'Copy Radarr list URL' })
   const create = page.getByRole('button', { name: 'Create list in Radarr' })
   await openList(page)
-  await expect(copy).toBeDisabled()
   await expect(create).toBeDisabled()
   await closeList(page)
   await showFilms(page, 'limit')
@@ -45,8 +43,8 @@ test('enforces 100 picks across pages, then frees a slot and preserves it', asyn
   await openList(page)
   await page.getByLabel('List name').fill('   ')
   await expect(create).toBeDisabled()
-  await expect(copy).toBeEnabled()
   await page.getByLabel('List name').fill('Full programme')
+  await expect(create).toBeEnabled()
   await page.reload()
   await openList(page)
   await expect(page.getByLabel('List name')).toHaveValue('Full programme')
@@ -56,13 +54,16 @@ test('enforces 100 picks across pages, then frees a slot and preserves it', asyn
   await expect(
     page.getByRole('button', { name: 'Remove Limit film 101 from list' })
   ).toBeVisible()
-  await copy.click()
-  const feed = await page.request.get(
-    await page.getByLabel('List URL', { exact: true }).inputValue()
+  // The Radarr list holds exactly the 100 films kept. Desktop and mobile
+  // pick the same films, so the second run finds the list already created.
+  await create.click()
+  const ids = Array.from({ length: 100 }, (_, i) => i + 2)
+  const listUrl = page.getByLabel('List URL', { exact: true })
+  await expect(listUrl).toHaveValue(
+    `${process.env.APP_ORIGIN}/api/feed?ids=${ids.join(',')}`
   )
-  expect(await feed.json()).toEqual(
-    Array.from({ length: 100 }, (_, i) => ({ id: i + 2 }))
-  )
+  const feed = await page.request.get(await listUrl.inputValue())
+  expect(await feed.json()).toEqual(ids.map((id) => ({ id })))
 })
 
 for (const draft of [
@@ -81,7 +82,7 @@ for (const draft of [
     await openList(page)
     await expect(page.getByLabel('List name')).toHaveValue('My film list')
     await expect(
-      page.getByRole('button', { name: 'Copy Radarr list URL' })
+      page.getByRole('button', { name: 'Create list in Radarr' })
     ).toBeDisabled()
     await closeList(page)
     await showFilms(page)
@@ -115,7 +116,7 @@ test('recovers from rate limiting and keeps text search independent of discovery
   await page.getByRole('button', { name: 'Remove Dune', exact: true }).click()
   await openList(page)
   await expect(
-    page.getByRole('button', { name: 'Copy Radarr list URL' })
+    page.getByRole('button', { name: 'Create list in Radarr' })
   ).toBeDisabled()
 })
 

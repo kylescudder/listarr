@@ -1,8 +1,16 @@
 import { test, expect } from './private-test'
 test.use({ trace: 'off' })
-test('builds a programme, restores the draft and exports a Radarr feed', async ({
-  page
+test('builds a programme, restores the draft and creates a fixed Radarr list', async ({
+  page,
+  request
 }, info) => {
+  // Each viewport picks its own films, so each creates a new Radarr list.
+  const [keep, keepId] =
+    info.project.name === 'desktop'
+      ? ['Interstellar', 157336]
+      : ['Dune', 438631]
+  const ids = [keepId, 872585].sort((a, b) => a - b)
+  const name = `Space season ${info.project.name}`
   await page.goto('/')
   await expect(
     page.getByRole('heading', { name: 'Christopher Nolan', exact: true })
@@ -17,23 +25,31 @@ test('builds a programme, restores the draft and exports a Radarr feed', async (
   await expect(
     page.getByRole('heading', { name: 'Results for “space”' })
   ).toBeVisible()
-  await page.getByRole('button', { name: 'Add Dune', exact: true }).click()
+  await page.getByRole('button', { name: `Add ${keep}`, exact: true }).click()
   await page
-    .getByRole('button', { name: 'Add Interstellar', exact: true })
+    .getByRole('button', { name: 'Add Oppenheimer', exact: true })
     .click()
   await expect(page.getByRole('button', { name: 'Your list 2' })).toBeVisible()
   await page.getByRole('button', { name: /^Your list/ }).click()
-  await page.getByLabel('List name').fill('Space season')
+  await page.getByLabel('List name').fill(name)
   await page.reload()
   await page.getByRole('button', { name: /^Your list/ }).click()
-  await expect(page.getByLabel('List name')).toHaveValue('Space season')
+  await expect(page.getByLabel('List name')).toHaveValue(name)
   await expect(
-    page.getByRole('button', { name: 'Remove Dune from list' })
+    page.getByRole('button', { name: 'Remove Oppenheimer from list' })
   ).toBeVisible()
-  await page.getByRole('button', { name: 'Copy Radarr list URL' }).click()
-  const url = await page.getByLabel('List URL', { exact: true }).inputValue()
-  const feed = await page.request.get(url)
-  expect(await feed.json()).toEqual([{ id: 157336 }, { id: 438631 }])
+  await page
+    .getByRole('button', { name: 'Create list in Radarr', exact: true })
+    .click()
+  await expect(page.getByRole('status')).toHaveText(
+    'List created in Radarr. Films will be added on its next list sync; automatic search is off.'
+  )
+  const listUrl = page.getByLabel('List URL', { exact: true })
+  const url = `${process.env.APP_ORIGIN}/api/feed?ids=${ids.join(',')}`
+  await expect(listUrl).toHaveValue(url)
+  expect(await (await request.get(url)).json()).toEqual(
+    ids.map((id) => ({ id }))
+  )
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth
@@ -43,12 +59,16 @@ test('builds a programme, restores the draft and exports a Radarr feed', async (
     path: info.outputPath('programme.png'),
     fullPage: true
   })
-  await page.getByRole('button', { name: 'Remove Dune from list' }).click()
-  await expect(page.getByLabel('List URL', { exact: true })).toHaveCount(0)
+  // Editing the draft afterwards leaves the Radarr list's films unchanged.
+  await page
+    .getByRole('button', { name: 'Remove Oppenheimer from list' })
+    .click()
+  await expect(listUrl).toHaveCount(0)
   await page.reload()
   await expect(page.getByRole('button', { name: 'Your list 1' })).toBeVisible()
-  const anonymous = await page.request.get(url)
-  expect(await anonymous.json()).toEqual([{ id: 157336 }, { id: 438631 }])
+  expect(await (await request.get(url)).json()).toEqual(
+    ids.map((id) => ({ id }))
+  )
 })
 test('explores people and collections, paginates and applies discovery filters', async ({
   page

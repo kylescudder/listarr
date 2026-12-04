@@ -51,23 +51,23 @@ that adding a person hides their card immediately and after search/reload.
 
 ## Coverage
 
-| Journey                              | Automated checks                                                                                                                                                                               |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop and mobile browsing          | Initial results, search, empty results, previous/next bounds, distinct page content, responsive overflow check                                                                                 |
-| People / collections / discovery     | Expand people and collection results, cast + crew, duplicate/adult exclusion, genre + year + sort propagated to upstream, discovery filters ignored for text searches                          |
-| Picking and limits                   | Add/remove from posters and the list drawer, 100 real UI picks, reject 101st across pages, remove then replace, reload all 100, export exact IDs                                               |
-| Drafts and validation                | Name and picks survive reload, removal survives reload, malformed JSON and invalid IDs recover, empty selection disables export/create, blank name disables create                             |
-| Public snapshot URL                  | Authenticated browse/pick/export, signed-out page redirects and API denial, sorted public feed, deduplicated IDs, old URL immutable after draft edits, malformed and oversized feeds rejected  |
-| Allowed direct creation (HTTP)       | Real Better Auth password sign-in, signed cookie and verified email allowlist; safe Radarr payload checked by upstream fixture; resulting URL is anonymously readable                          |
-| Denied direct creation (HTTP)        | Missing/invalid/tampered session cookies, denied user and wrong request origin; invalid name/IDs/size                                                                                          |
-| Duplicate creation / recovery (HTTP) | Same selection, reordered/duplicate IDs and renamed draft return existing list; simultaneous identical requests create once; failed Radarr POST followed by successful retry of same selection |
-| Upstream failure / recovery          | Empty search, TMDB 503 and 429, successful subsequent search; real Try again button recovers transient 503 without losing picks; Radarr rejection gives 502 and queue remains usable           |
-| Radarr creation in the browser       | Exact created and already-in-Radarr messages; first Radarr attempt rejected with picks, name and reload kept, then retry creates; feed URL readable                                            |
-| Adding a person in the browser       | Exact added message; rejected first attempt keeps the dialog open, retry adds, person hidden after search and reload                                                                           |
-| Sign-out and empty allowlist         | Replaying the cookie after sign-out gets 401; an empty allowlist denies browsing, profile and Radarr writes and sends no email (integration)                                                   |
-| Password and saved sessions          | Wrong password shows an error with no session cookie and API 401, then the right password works; the session cookie is persistent (~7 days, HttpOnly) and survives a new browser context       |
-| Keyboard (desktop)                   | Enter searches; Space and Enter toggle a film with focus kept; list and person dialogs open with focus inside, Space toggles a credit, Escape closes and returns focus                         |
-| Sign-out clears the draft            | Signing out from Profile, the account menu or "sign in again" removes the browser draft; the next sign-in starts with an empty list                                                            |
+| Journey                              | Automated checks                                                                                                                                                                                       |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Desktop and mobile browsing          | Initial results, search, empty results, previous/next bounds, distinct page content, responsive overflow check                                                                                         |
+| People / collections / discovery     | Expand people and collection results, cast + crew, duplicate/adult exclusion, genre + year + sort propagated to upstream, discovery filters ignored for text searches                                  |
+| Picking and limits                   | Add/remove from posters and the list drawer, 100 real UI picks, reject 101st across pages, remove then replace, reload all 100, create a Radarr list with the exact IDs                                |
+| Drafts and validation                | Name and picks survive reload, removal survives reload, malformed JSON and invalid IDs recover, empty selection or blank name disables create                                                          |
+| Public snapshot URL                  | Authenticated browse/pick/create, signed-out page redirects and API denial, sorted public feed, deduplicated IDs, list URL's films unchanged after draft edits, malformed and oversized feeds rejected |
+| Allowed direct creation (HTTP)       | Real Better Auth password sign-in, signed cookie and verified email allowlist; safe Radarr payload checked by upstream fixture; resulting URL is anonymously readable                                  |
+| Denied direct creation (HTTP)        | Missing/invalid/tampered session cookies, denied user and wrong request origin; invalid name/IDs/size                                                                                                  |
+| Duplicate creation / recovery (HTTP) | Same selection, reordered/duplicate IDs and renamed draft return existing list; simultaneous identical requests create once; failed Radarr POST followed by successful retry of same selection         |
+| Upstream failure / recovery          | Empty search, TMDB 503 and 429, successful subsequent search; real Try again button recovers transient 503 without losing picks; Radarr rejection gives 502 and queue remains usable                   |
+| Radarr creation in the browser       | Exact created and already-in-Radarr messages; first Radarr attempt rejected with picks, name and reload kept, then retry creates; feed URL readable                                                    |
+| Adding a person in the browser       | Exact added message; rejected first attempt keeps the dialog open, retry adds, person hidden after search and reload                                                                                   |
+| Sign-out and empty allowlist         | Replaying the cookie after sign-out gets 401; an empty allowlist denies browsing, profile and Radarr writes and sends no email (integration)                                                           |
+| Password and saved sessions          | Wrong password shows an error with no session cookie and API 401, then the right password works; the session cookie is persistent (~7 days, HttpOnly) and survives a new browser context               |
+| Keyboard (desktop)                   | Enter searches; Space and Enter toggle a film with focus kept; list and person dialogs open with focus inside, Space toggles a credit, Escape closes and returns focus                                 |
+| Sign-out clears the draft            | Signing out from Profile, the account menu or "sign in again" removes the browser draft; the next sign-in starts with an empty list                                                                    |
 
 API-only cases (`lists.spec.ts`) and keyboard journeys (`keyboard.spec.ts`) run once in the desktop project: repeating them under a mobile
 viewport adds no coverage. UI cases run in both Chromium projects. Tests have no
@@ -108,6 +108,6 @@ attachments. Generated inventory is not a claim of visual inspection.
   deployment networking and reverse-proxy authentication are not exercised.
 - Mobile is a Chromium viewport, not physical-device or iOS Safari coverage.
 - Network timeouts, malformed upstream JSON, missing Radarr schema/configuration,
-  clipboard denial, browser storage quota denial and
+  browser storage quota denial and
   cross-tab draft behavior are not currently covered by this suite.
 - The harness provisions and migrates an ephemeral PostgreSQL database; it never uses production data.
