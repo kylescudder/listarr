@@ -38,7 +38,7 @@ The end-to-end harness creates a disposable local Postgres database, applies Dri
 
 Authentication and profile photos use PostgreSQL with Drizzle. Use a dedicated Listarr database on the existing PostgreSQL service. Generate schema changes with `bun run db:generate`, then apply committed migrations using the database owner role with `bun run db:migrate` before deploying. Use a runtime role with CRUD access to the application tables and no DDL permissions. Migrations are additive; no legacy identity data needs linking in this unlaunched app.
 
-Film drafts remain in browser local storage. Exported film URLs remain immutable public snapshots; Radarr stores its own import lists. Drafts do not sync between devices.
+Film drafts remain in browser local storage. Exported film URLs remain immutable public snapshots; Radarr stores its own import lists. Drafts do not sync between devices, and signing out clears the draft from that browser.
 
 ## Deployment
 

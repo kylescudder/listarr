@@ -214,6 +214,39 @@ test('a signed-in session survives closing and reopening the browser', async ({
   }
 })
 
+test('signing out from Profile or the account menu clears the film draft', async ({
+  page
+}) => {
+  const { token } = await import('./auth')
+  const { showFilms } = await import('./browse')
+  const draft = () => page.evaluate(() => localStorage.getItem('listarr-draft'))
+  for (const via of ['Profile', 'account menu'] as const) {
+    await token(page.request)
+    await page.goto('/')
+    await showFilms(page)
+    await page.getByRole('button', { name: 'Add Dune', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Your list 1' })
+    ).toBeVisible()
+    await expect.poll(draft).toContain('438631')
+    if (via === 'Profile') {
+      await page.goto('/profile')
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+    } else {
+      await page.getByRole('button', { name: 'Account', exact: true }).click()
+      await page.getByRole('menuitem', { name: /sign out/i }).click()
+    }
+    await expect(page).toHaveURL(/\/auth\/sign-in/)
+    await expect.poll(draft).toBeNull()
+    // The next person to sign in on this browser starts with an empty list.
+    await token(page.request)
+    await page.goto('/')
+    await expect(
+      page.getByRole('button', { name: 'Your list 0' })
+    ).toBeVisible()
+  }
+})
+
 test('offers email code and magic link, keeps sign-up closed and protects Profile', async ({
   page
 }, info) => {
@@ -262,8 +295,18 @@ test('asks for a fresh sign-in before enrolling a passkey and returns to Profile
     path: info.outputPath('passkey-reauthentication.png'),
     fullPage: true
   })
+  // Signing in again starts with a sign-out, which clears any film draft.
+  await page.evaluate(() =>
+    localStorage.setItem(
+      'listarr-draft',
+      JSON.stringify({ name: 'Before', picks: [{ id: 438631, title: 'Dune' }] })
+    )
+  )
   await dialog.getByRole('button', { name: /sign in again/i }).click()
   await expect(page).toHaveURL(/\/auth\/sign-in\?/)
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('listarr-draft')))
+    .toBeNull()
   await page
     .getByLabel('Email', { exact: true })
     .fill(process.env.E2E_USERNAME!)

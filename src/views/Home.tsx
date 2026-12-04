@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { authClient } from '../lib/auth-client'
+import { DRAFT_KEY } from '../lib/draft'
 import { listUrl, personCredits } from '../list'
 import type { Movie, PersonCredit } from '../list'
 const UserMenu = lazy(() =>
@@ -110,7 +111,7 @@ function Programme() {
   const [feed, setFeed] = useState('')
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('listarr-draft') || 'null')
+      const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null')
       if (
         saved &&
         Array.isArray(saved.picks) &&
@@ -131,7 +132,7 @@ function Programme() {
   useEffect(() => {
     if (ready)
       try {
-        localStorage.setItem('listarr-draft', JSON.stringify({ name, picks }))
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ name, picks }))
       } catch {
         /* Browsing and exporting still work when storage is full. */
       }
