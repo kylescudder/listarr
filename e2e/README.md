@@ -16,7 +16,13 @@ service credentials and origins are replaced in the child
 environment. The harness needs local Postgres tools (Homebrew Postgres on macOS). It runs authentication integration tests before Playwright. No real Radarr writes, deployment, live service restart or UDMS
 integration is involved. A free loopback port isolates concurrent worktrees.
 
-Browser contexts start empty for each test. Browsing journeys obtain a real seeded allowlisted session through the password API; access tests start signed out. Session expiry and removed-allowlist cases verify denial before page HTML or browse data is returned. The two damaged-draft tests deliberately
+Browser contexts start empty for each test. Browsing journeys obtain a real seeded allowlisted session through the password API; access tests start signed out. Session expiry and removed-allowlist cases verify denial before page HTML or browse data is returned. A denied user can no longer sign in, so the
+removed-allowlist cases use a named fixture: `e2e/removed-session.ts` signs that
+user in through the real Better Auth password endpoint while their address is
+still allowed, and the server under test then starts with the address removed.
+`sessionIssuedBeforeRemoval()` in `e2e/auth.ts` returns that genuine cookie; no
+session rows are rewritten. The access test first confirms the session is still
+live, so its 403 comes from the per-request allowlist check. The two damaged-draft tests deliberately
 write corrupt browser storage as their input; persistence tests otherwise pick
 through the actual UI. Fixture films have no posters, exercising the app's real
 placeholder rendering without live image traffic. TMDB pages contain distinct
@@ -52,7 +58,11 @@ that adding a person hides their card immediately and after search/reload.
 
 API-only cases run once in the desktop project: repeating them under a mobile
 viewport adds no coverage. UI cases run in both Chromium projects. Tests have no
-retries; failures remain failures. CI forbids focused tests.
+retries; failures remain failures. CI forbids focused tests, and ESLint rejects
+`.only`, `.skip`, `.todo` and `.fixme` in test folders. After a full (unfiltered)
+run, `e2e/verify-results.ts` fails the run if any test failed, was skipped or
+flaky, or if fewer than `MINIMUM_TESTS` passed. Raise that floor when adding
+journeys.
 
 ## Pull request check
 
