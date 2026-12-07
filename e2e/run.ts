@@ -15,7 +15,7 @@
 // No production data, accounts or secrets are used.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -199,7 +199,24 @@ try {
     // The denied user's address has now been removed.
     AUTH_ALLOWED_EMAILS: user.email
   }
-  run(['bun', 'test', 'integration'], environment)
+  const integrationReport = 'artifacts/full-e2e/integration-junit.xml'
+  await mkdir('artifacts/full-e2e', { recursive: true })
+  run(
+    [
+      'bun',
+      'test',
+      'integration',
+      '--reporter=junit',
+      `--reporter-outfile=${integrationReport}`
+    ],
+    environment
+  )
+  run([
+    'bun',
+    'scripts/verify-bun-results.ts',
+    'integration',
+    integrationReport
+  ])
   const filters = process.argv.slice(2)
   const child = spawn(
     'bunx',

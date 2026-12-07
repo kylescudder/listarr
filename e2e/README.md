@@ -75,7 +75,10 @@ retries; failures remain failures. CI forbids focused tests, and ESLint rejects
 `.only`, `.skip`, `.todo` and `.fixme` in test folders. After a full (unfiltered)
 run, `e2e/verify-results.ts` fails the run if any test failed, was skipped or
 flaky, or if fewer than `MINIMUM_TESTS` passed. Raise that floor when adding
-journeys.
+journeys. `scripts/verify-bun-results.ts` applies the same rule to Bun's JUnit
+reports: the integration run inside `bun run test:e2e` and the CI unit run fail
+on any failed or skipped test, or fewer tests than their floors (unit 15,
+integration 18).
 
 ## Pull request check
 
