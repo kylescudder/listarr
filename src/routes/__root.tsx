@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import styles from '../styles.css?url'
 import { canOpenApp } from '../lib/page-access'
+import { NotFoundPage } from '../views/NotFoundPage'
 import { Document } from '../views/RootLayout'
 
 export const Route = createRootRoute({
@@ -52,6 +53,7 @@ export const Route = createRootRoute({
     ]
   }),
   component: AppRoot,
+  notFoundComponent: NotFoundPage,
   shellComponent: Document
 })
 

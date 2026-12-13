@@ -550,6 +550,34 @@
   .message button {
     margin-top: 14px;
   }
+  /* Unknown URLs: an entry with no one in it. */
+  .not-found {
+    max-width: 640px;
+    padding: 56px 0 24px;
+  }
+  .not-found h1 {
+    margin: 6px 0 20px;
+    font-family: var(--names);
+    font-weight: 800;
+    font-size: clamp(56px, 7vw, 104px);
+    line-height: 0.95;
+  }
+  .not-found p:not(.profile-role) {
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--muted);
+  }
+  .not-found a {
+    display: inline-block;
+    margin-top: 24px;
+    padding: 12px 22px;
+    border-radius: 3px;
+    background: var(--ink);
+    color: var(--paper);
+    font-size: 15px;
+    font-weight: 600;
+    text-decoration: none;
+  }
   .pagination {
     display: flex;
     justify-content: center;
