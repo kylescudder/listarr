@@ -68,6 +68,7 @@ that adding a person hides their card immediately and after search/reload.
 | Password and saved sessions          | Wrong password shows an error with no session cookie and API 401, then the right password works; the session cookie is persistent (~7 days, HttpOnly) and survives a new browser context               |
 | Keyboard (desktop)                   | Enter searches; Space and Enter toggle a film with focus kept; list and person dialogs open with focus inside, Space toggles a credit, Escape closes and returns focus                                 |
 | Sign-out clears the draft            | Signing out from Profile, the account menu or "sign in again" removes the browser draft; the next sign-in starts with an empty list                                                                    |
+| Unknown URLs                         | A signed-in member gets a 404 status and page, and its link returns to the directory; signed-out visitors are sent to sign-in                                                                          |
 
 API-only cases (`lists.spec.ts`) and keyboard journeys (`keyboard.spec.ts`) run once in the desktop project: repeating them under a mobile
 viewport adds no coverage. UI cases run in both Chromium projects. Tests have no
