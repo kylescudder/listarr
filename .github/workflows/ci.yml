@@ -9,6 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
+    name: Check
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -43,7 +44,7 @@ jobs:
           bash scripts/smoke-image.sh listarr:ci "$GITHUB_SHA"
           bash scripts/smoke-image.sh listarr:ci "$GITHUB_SHA" 43211
   e2e:
-    name: E2E tests
+    name: E2E
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
