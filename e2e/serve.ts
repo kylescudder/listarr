@@ -30,6 +30,19 @@ const limits = Array.from({ length: 101 }, (_, i) => ({
   id: i + 1,
   title: `Limit film ${i + 1}`
 }))
+const library = [{ id: 1, tmdbId: owned.id, hasFile: false, monitored: true }]
+const directFilms = (project: string) => [
+  {
+    id: project === 'desktop' ? 980011 : 980021,
+    title: 'Immediate film',
+    release_date: '2026-01-01'
+  },
+  {
+    id: project === 'desktop' ? 980012 : 980022,
+    title: 'Retry film',
+    release_date: '2026-01-01'
+  }
+]
 const failedOnce = new Set<string>()
 let rejectPeopleCheck = false
 // Each viewport gets its own IDs so state in this shared fixture never makes
@@ -38,6 +51,7 @@ const projectId = (query: string, [desktop, mobile]: [number, number]) =>
   query.endsWith('desktop') ? desktop : mobile
 const directorIds: Record<string, [number, number]> = {
   'New director': [990001, 990002],
+  'Keyboard director': [990021, 990022],
   'Manual director': [990003, 990004],
   'Flaky director': [990005, 990006]
 }
@@ -73,6 +87,27 @@ globalThis.fetch = (async (
   )
   if (url.hostname === 'api.themoviedb.org') {
     const queryKey = url.searchParams.get('query') || ''
+    if (queryKey === 'keyboard')
+      return Response.json({
+        results: [{ id: 980061, title: 'Keyboard film' }],
+        total_pages: 1
+      })
+    if (queryKey.startsWith('auto-person-'))
+      return Response.json({
+        results: [
+          {
+            id: queryKey.endsWith('desktop') ? 990011 : 990012,
+            name: 'Retry actor',
+            known_for_department: 'Acting'
+          }
+        ],
+        total_pages: 1
+      })
+    if (queryKey.startsWith('direct-'))
+      return Response.json({
+        results: directFilms(queryKey.slice(7)),
+        total_pages: 1
+      })
     if (queryKey.startsWith('people-check-') && !failedOnce.has(queryKey)) {
       failedOnce.add(queryKey)
       rejectPeopleCheck = true
@@ -185,6 +220,17 @@ globalThis.fetch = (async (
         results: [{ id: 41077, name: 'A24' }],
         total_pages: 1
       })
+    if (/\/person\/(990011|990012)\/movie_credits$/.test(url.pathname))
+      return Response.json({
+        cast: [
+          {
+            id: url.pathname.includes('990011') ? 980051 : 980052,
+            title: 'Profile film',
+            release_date: '2026-01-01'
+          }
+        ],
+        crew: []
+      })
     if (url.pathname.includes('/movie_credits'))
       return Response.json({
         cast: [
@@ -259,17 +305,67 @@ globalThis.fetch = (async (
     if (new Headers(init?.headers).get('X-Api-Key') !== 'fixture-only')
       return Response.json({}, { status: 401 })
     const route = `${init?.method || 'GET'} ${url.pathname}`
-    if (route === 'GET /api/v3/movie')
-      return Response.json([
-        { id: 1, tmdbId: owned.id, hasFile: false, monitored: true }
-      ])
-    if (route === 'GET /api/v3/importlist') {
-      if (rejectPeopleCheck) {
-        rejectPeopleCheck = false
-        return Response.json({}, { status: 503 })
-      }
-      return Response.json(lists)
+
+    if (
+      url.pathname === '/api/v3/importlist' &&
+      !init?.method &&
+      rejectPeopleCheck
+    ) {
+      rejectPeopleCheck = false
+      return Response.json({}, { status: 503 })
     }
+    if (url.pathname === '/api/v3/movie/lookup/tmdb') {
+      const tmdbId = Number(url.searchParams.get('tmdbId'))
+      return Response.json({
+        tmdbId: tmdbId === 980003 ? 999 : tmdbId,
+        title: 'Radarr title',
+        titleSlug: `radarr-title-${tmdbId}`,
+        year: 2026,
+        images: []
+      })
+    }
+    if (url.pathname === '/api/v3/movie') {
+      if (new Headers(init?.headers).get('X-Api-Key') !== 'fixture-only')
+        return Response.json({}, { status: 401 })
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body))
+        if (
+          body.title !== 'Radarr title' ||
+          body.titleSlug !== `radarr-title-${body.tmdbId}` ||
+          body.qualityProfileId !== 1 ||
+          body.rootFolderPath !== '/movies' ||
+          body.monitored !== true ||
+          body.minimumAvailability !== 'released' ||
+          body.addOptions?.searchForMovie !== false ||
+          body.addOptions?.monitor !== 'movieOnly' ||
+          body.year !== 2026 ||
+          body.path !== undefined
+        )
+          return Response.json(
+            { error: 'Invalid direct movie contract' },
+            { status: 400 }
+          )
+        if (
+          [980012, 980022].includes(body.tmdbId) &&
+          !failedOnce.has(`movie-${body.tmdbId}`)
+        ) {
+          failedOnce.add(`movie-${body.tmdbId}`)
+          return Response.json({}, { status: 503 })
+        }
+        if (library.some((movie) => movie.tmdbId === body.tmdbId))
+          return Response.json({}, { status: 400 })
+        const movie = {
+          id: library.length + 1,
+          tmdbId: body.tmdbId,
+          monitored: true,
+          hasFile: false
+        }
+        library.push(movie)
+        return Response.json(movie, { status: 201 })
+      }
+      return Response.json(library)
+    }
+    if (route === 'GET /api/v3/importlist') return Response.json(lists)
     if (route === 'GET /api/v3/importlist/schema')
       return Response.json([
         {
@@ -311,6 +407,13 @@ globalThis.fetch = (async (
             field.value
           ])
         )
+        if (
+          ['990011', '990012'].includes(fields.personId) &&
+          !failedOnce.has(`person-${fields.personId}`)
+        ) {
+          failedOnce.add(`person-${fields.personId}`)
+          return Response.json({}, { status: 503 })
+        }
         if (
           body.configContract !== 'TMDbPersonSettings' ||
           !/^[1-9][0-9]*$/.test(fields.personId) ||

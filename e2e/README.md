@@ -16,15 +16,8 @@ service credentials and origins are replaced in the child
 environment. The harness needs local Postgres tools (Homebrew Postgres on macOS). It runs authentication integration tests before Playwright. No real Radarr writes, deployment, live service restart or UDMS
 integration is involved. A free loopback port isolates concurrent worktrees.
 
-Browser contexts start empty for each test. Browsing journeys obtain a real seeded allowlisted session through the password API; access tests start signed out. Session expiry and removed-allowlist cases verify denial before page HTML or browse data is returned. A denied user can no longer sign in, so the
-removed-allowlist cases use a named fixture: `e2e/removed-session.ts` signs that
-user in through the real Better Auth password endpoint while their address is
-still allowed, and the server under test then starts with the address removed.
-`sessionIssuedBeforeRemoval()` in `e2e/auth.ts` returns that genuine cookie; no
-session rows are rewritten. The access test first confirms the session is still
-live, so its 403 comes from the per-request allowlist check. The two damaged-draft tests deliberately
-write corrupt browser storage as their input; persistence tests otherwise pick
-through the actual UI. Fixture films have no posters, exercising the app's real
+Browser contexts start empty for each test. Browsing journeys obtain a real seeded allowlisted session through the password API; access tests start signed out. Session expiry and removed-allowlist cases verify denial before page HTML or browse data is returned. The direct-film journey seeds an old browser draft and verifies that it neither
+marks films as added nor submits them automatically. Fixture films have no posters, exercising the app's real
 placeholder rendering without live image traffic. TMDB pages contain distinct
 films; discovery fixtures match all three upstream filter values. Text-search
 fixtures reject leaked discovery parameters. People fixtures include cast, crew,
@@ -36,55 +29,33 @@ only that film verifies the filtered empty state. `integration/auth.test.ts` als
 fresh library membership, downloaded/unmonitored films, optional configuration,
 URL bases and rejected/unreachable/malformed Radarr responses at the API boundary.
 
-The fixture Radarr answers only the routes Listarr uses (`GET movie`,
-`GET importlist`, `GET importlist/schema`, `POST importlist`), requires the API
-key on every request and returns 404 for anything else, so a wrong path or a
-missing key fails loudly. It rejects the first import for each "Flaky" film or
-director ID and accepts the next. Desktop and mobile use different IDs, so the
-shared fixture state never decides which message a test sees.
-
 Person browsing also checks Radarr TMDb Person import lists by `personId`,
 including a custom-named `RPatz` list for Robert Pattinson. Desktop and mobile
 checks cover popular results, search, pagination, reload, failed checks and retry.
 The authenticated journey uses a different person ID per project and verifies
-that adding a person hides their card immediately and after search/reload.
+that a single click creates a person list, confirms success and hides their card after search/reload.
 
 ## Coverage
 
-| Journey                              | Automated checks                                                                                                                                                                                       |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Desktop and mobile browsing          | Initial results, search, empty results, previous/next bounds, distinct page content, responsive overflow check                                                                                         |
-| People / collections / discovery     | Expand people and collection results, cast + crew, duplicate/adult exclusion, genre + year + sort propagated to upstream, discovery filters ignored for text searches                                  |
-| Picking and limits                   | Add/remove from posters and the list drawer, 100 real UI picks, reject 101st across pages, remove then replace, reload all 100, create a Radarr list with the exact IDs                                |
-| Drafts and validation                | Name and picks survive reload, removal survives reload, malformed JSON and invalid IDs recover, empty selection or blank name disables create                                                          |
-| Public snapshot URL                  | Authenticated browse/pick/create, signed-out page redirects and API denial, sorted public feed, deduplicated IDs, list URL's films unchanged after draft edits, malformed and oversized feeds rejected |
-| Allowed direct creation (HTTP)       | Real Better Auth password sign-in, signed cookie and verified email allowlist; safe Radarr payload checked by upstream fixture; resulting URL is anonymously readable                                  |
-| Denied direct creation (HTTP)        | Missing/invalid/tampered session cookies, denied user and wrong request origin; invalid name/IDs/size                                                                                                  |
-| Duplicate creation / recovery (HTTP) | Same selection, reordered/duplicate IDs and renamed draft return existing list; simultaneous identical requests create once; failed Radarr POST followed by successful retry of same selection         |
-| Upstream failure / recovery          | Empty search, TMDB 503 and 429, successful subsequent search; real Try again button recovers transient 503 without losing picks; Radarr rejection gives 502 and queue remains usable                   |
-| Radarr creation in the browser       | Exact created and already-in-Radarr messages; first Radarr attempt rejected with picks, name and reload kept, then retry creates; feed URL readable                                                    |
-| Adding a person in the browser       | Exact added message; rejected first attempt keeps the dialog open, retry adds, person hidden after search and reload                                                                                   |
-| Sign-out and empty allowlist         | Replaying the cookie after sign-out gets 401; an empty allowlist denies browsing, profile and Radarr writes and sends no email (integration)                                                           |
-| Password and saved sessions          | Wrong password shows an error with no session cookie and API 401, then the right password works; the session cookie is persistent (~7 days, HttpOnly) and survives a new browser context               |
-| Keyboard (desktop)                   | Enter searches; Space and Enter toggle a film with focus kept; list and person dialogs open with focus inside, Space toggles a credit, Escape closes and returns focus                                 |
-| Sign-out clears the draft            | Signing out from Profile, the account menu or "sign in again" removes the browser draft; the next sign-in starts with an empty list                                                                    |
-| Unknown URLs                         | A signed-in member gets a 404 status and page, and its link returns to the directory; signed-out visitors are sent to sign-in                                                                          |
+| Journey                          | Automated checks                                                                                                                                                                           |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Desktop and mobile browsing      | Initial results, search, empty results, previous/next bounds, distinct page content, responsive overflow check                                                                             |
+| People / collections / discovery | Expand people and collection results, cast + crew, duplicate/adult exclusion, genre + year + sort propagated to upstream, discovery filters ignored for text searches                      |
+| Immediate film addition          | One poster click sends `/api/movies`, with no custom-list POST; pending controls stay disabled without a success check; only confirmed success shows a check; reload hides the added movie |
+| Film add failure and recovery    | Rejected Radarr write displays error and restores the button; retry succeeds; legacy browser drafts never imply library membership                                                         |
+| Native person lists              | One click from card creates a list using the known department, with no modal; confirmed success, disabled added button, fresh search/reload hides existing people                          |
+| Existing public snapshot APIs    | Sorted/deduplicated public feed, malformed/oversized feeds rejected; existing list API creation, concurrent/reordered deduplication and failure recovery retained                          |
+| Protected direct writes          | Missing/invalid sessions, denied user, wrong request origin and invalid TMDB IDs rejected; movie metadata, destination and search options owned by server; malformed lookup rejected       |
+| Concurrent movie additions       | Two simultaneous requests produce one added movie; repeated requests return the same existing Radarr ID                                                                                    |
+| Upstream failure / recovery      | Empty search, TMDB 503 and 429; real Try again button recovers a transient error                                                                                                           |
 
-API-only cases (`lists.spec.ts`) and keyboard journeys (`keyboard.spec.ts`) run once in the desktop project: repeating them under a mobile
-viewport adds no coverage. UI cases run in both Chromium projects. Tests have no
-retries; failures remain failures. CI forbids focused tests, and ESLint rejects
-`.only`, `.skip`, `.todo` and `.fixme` in test folders. After a full (unfiltered)
-run, `e2e/verify-results.ts` fails the run if any test failed, was skipped or
-flaky, or if fewer than `MINIMUM_TESTS` passed. Raise that floor when adding
-journeys. `scripts/verify-bun-results.ts` applies the same rule to Bun's JUnit
-reports: the integration run inside `bun run test:e2e` and the CI unit run fail
-on any failed or skipped test, or fewer tests than their floors (unit 15,
-integration 18).
+Legacy list API-only cases run once in the desktop project. Direct-movie API assertions currently run in both projects with independent IDs. UI cases run in both Chromium projects. Tests have no
+retries; failures remain failures. CI forbids focused tests.
 
 ## Pull request check
 
 Every pull request runs the full desktop and mobile suite in the dedicated
-`E2E` job in `.github/workflows/ci.yml`, independently of the other CI checks.
+`E2E tests` job in `.github/workflows/ci.yml`, independently of the other CI checks.
 The job installs Chromium and its system dependencies, then runs
 `E2E_EVIDENCE=1 bun run test:e2e`. A failing test fails the check. The release
 workflow also calls this CI workflow, so publishing waits for both jobs.
@@ -112,6 +83,5 @@ attachments. Generated inventory is not a claim of visual inspection.
   deployment networking and reverse-proxy authentication are not exercised.
 - Mobile is a Chromium viewport, not physical-device or iOS Safari coverage.
 - Network timeouts, malformed upstream JSON, missing Radarr schema/configuration,
-  browser storage quota denial and
-  cross-tab draft behavior are not currently covered by this suite.
+  an empty operator allowlist and multi-instance external-write races are not currently covered by this suite.
 - The harness provisions and migrates an ephemeral PostgreSQL database; it never uses production data.

@@ -1,75 +1,5 @@
 import { test, expect } from './private-test'
 test.use({ trace: 'off' })
-test('builds a programme, restores the draft and creates a fixed Radarr list', async ({
-  page,
-  request
-}, info) => {
-  // Each viewport picks its own films, so each creates a new Radarr list.
-  const [keep, keepId] =
-    info.project.name === 'desktop'
-      ? ['Interstellar', 157336]
-      : ['Dune', 438631]
-  const ids = [keepId, 872585].sort((a, b) => a - b)
-  const name = `Space season ${info.project.name}`
-  await page.goto('/')
-  await expect(
-    page.getByRole('heading', { name: 'Christopher Nolan', exact: true })
-  ).toBeVisible()
-  await page.getByLabel('Look for').selectOption('movie')
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(
-    page.getByRole('heading', { name: 'Dune', exact: true })
-  ).toBeVisible()
-  await page.getByLabel('Search TMDB').fill('space')
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(
-    page.getByRole('heading', { name: 'Results for “space”' })
-  ).toBeVisible()
-  await page.getByRole('button', { name: `Add ${keep}`, exact: true }).click()
-  await page
-    .getByRole('button', { name: 'Add Oppenheimer', exact: true })
-    .click()
-  await expect(page.getByRole('button', { name: 'Your list 2' })).toBeVisible()
-  await page.getByRole('button', { name: /^Your list/ }).click()
-  await page.getByLabel('List name').fill(name)
-  await page.reload()
-  await page.getByRole('button', { name: /^Your list/ }).click()
-  await expect(page.getByLabel('List name')).toHaveValue(name)
-  await expect(
-    page.getByRole('button', { name: 'Remove Oppenheimer from list' })
-  ).toBeVisible()
-  await page
-    .getByRole('button', { name: 'Create list in Radarr', exact: true })
-    .click()
-  await expect(page.getByRole('status')).toHaveText(
-    'List created in Radarr. Films will be added on its next list sync; automatic search is off.'
-  )
-  const listUrl = page.getByLabel('List URL', { exact: true })
-  const url = `${process.env.APP_ORIGIN}/api/feed?ids=${ids.join(',')}`
-  await expect(listUrl).toHaveValue(url)
-  expect(await (await request.get(url)).json()).toEqual(
-    ids.map((id) => ({ id }))
-  )
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth
-    )
-  ).toBe(true)
-  await page.screenshot({
-    path: info.outputPath('programme.png'),
-    fullPage: true
-  })
-  // Editing the draft afterwards leaves the Radarr list's films unchanged.
-  await page
-    .getByRole('button', { name: 'Remove Oppenheimer from list' })
-    .click()
-  await expect(listUrl).toHaveCount(0)
-  await page.reload()
-  await expect(page.getByRole('button', { name: 'Your list 1' })).toBeVisible()
-  expect(await (await request.get(url)).json()).toEqual(
-    ids.map((id) => ({ id }))
-  )
-})
 test('explores people and collections, paginates and applies discovery filters', async ({
   page
 }, info) => {
@@ -164,9 +94,7 @@ test('explores people and collections, paginates and applies discovery filters',
     fullPage: true
   })
 })
-test('shows no results and upstream failures from TMDB', async ({
-  page
-}, info) => {
+test('handles no results and upstream failure', async ({ page }, info) => {
   await page.goto('/')
   await expect(
     page.getByRole('heading', { name: 'Christopher Nolan', exact: true })
@@ -185,6 +113,8 @@ test('shows no results and upstream failures from TMDB', async ({
     path: info.outputPath('upstream-failure.png'),
     fullPage: true
   })
+  await page.getByLabel('Search TMDB').fill('Dune')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
 })
 test('starts with people, filters a filmography by credit and browses studio films', async ({
   page
@@ -227,7 +157,6 @@ test('starts with people, filters a filmography by credit and browses studio fil
   await expect(
     page.getByRole('heading', { name: 'Interstellar', exact: true })
   ).toHaveCount(0)
-  await page.getByRole('button', { name: 'Add Dune', exact: true }).click()
   await page.screenshot({
     path: info.outputPath('acting-credits.png'),
     fullPage: true
