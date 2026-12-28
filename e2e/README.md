@@ -16,9 +16,8 @@ service credentials and origins are replaced in the child
 environment. The harness needs local Postgres tools (Homebrew Postgres on macOS). It runs authentication integration tests before Playwright. No real Radarr writes, deployment, live service restart or UDMS
 integration is involved. A free loopback port isolates concurrent worktrees.
 
-Browser contexts start empty for each test. Browsing journeys obtain a real seeded allowlisted session through the password API; access tests start signed out. Session expiry and removed-allowlist cases verify denial before page HTML or browse data is returned. The two damaged-draft tests deliberately
-write corrupt browser storage as their input; persistence tests otherwise pick
-through the actual UI. Fixture films have no posters, exercising the app's real
+Browser contexts start empty for each test. Browsing journeys obtain a real seeded allowlisted session through the password API; access tests start signed out. Session expiry and removed-allowlist cases verify denial before page HTML or browse data is returned. The direct-film journey seeds an old browser draft and verifies that it neither
+marks films as added nor submits them automatically. Fixture films have no posters, exercising the app's real
 placeholder rendering without live image traffic. TMDB pages contain distinct
 films; discovery fixtures match all three upstream filter values. Text-search
 fixtures reject leaked discovery parameters. People fixtures include cast, crew,
@@ -34,24 +33,23 @@ Person browsing also checks Radarr TMDb Person import lists by `personId`,
 including a custom-named `RPatz` list for Robert Pattinson. Desktop and mobile
 checks cover popular results, search, pagination, reload, failed checks and retry.
 The authenticated journey uses a different person ID per project and verifies
-that adding a person hides their card immediately and after search/reload.
+that a single click creates a person list, confirms success and hides their card after search/reload.
 
 ## Coverage
 
-| Journey                              | Automated checks                                                                                                                                                                               |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop and mobile browsing          | Initial results, search, empty results, previous/next bounds, distinct page content, responsive overflow check                                                                                 |
-| People / collections / discovery     | Expand people and collection results, cast + crew, duplicate/adult exclusion, genre + year + sort propagated to upstream, discovery filters ignored for text searches                          |
-| Picking and limits                   | Add/remove from posters and the list drawer, 100 real UI picks, reject 101st across pages, remove then replace, reload all 100, export exact IDs                                               |
-| Drafts and validation                | Name and picks survive reload, removal survives reload, malformed JSON and invalid IDs recover, empty selection disables export/create, blank name disables create                             |
-| Public snapshot URL                  | Authenticated browse/pick/export, signed-out page redirects and API denial, sorted public feed, deduplicated IDs, old URL immutable after draft edits, malformed and oversized feeds rejected  |
-| Allowed direct creation (HTTP)       | Real Better Auth password sign-in, signed cookie and verified email allowlist; safe Radarr payload checked by upstream fixture; resulting URL is anonymously readable                          |
-| Denied direct creation (HTTP)        | Missing/invalid/tampered session cookies, denied user and wrong request origin; invalid name/IDs/size                                                                                          |
-| Duplicate creation / recovery (HTTP) | Same selection, reordered/duplicate IDs and renamed draft return existing list; simultaneous identical requests create once; failed Radarr POST followed by successful retry of same selection |
-| Upstream failure / recovery          | Empty search, TMDB 503 and 429, successful subsequent search; real Try again button recovers transient 503 without losing picks; Radarr rejection gives 502 and queue remains usable           |
+| Journey                          | Automated checks                                                                                                                                                                           |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Desktop and mobile browsing      | Initial results, search, empty results, previous/next bounds, distinct page content, responsive overflow check                                                                             |
+| People / collections / discovery | Expand people and collection results, cast + crew, duplicate/adult exclusion, genre + year + sort propagated to upstream, discovery filters ignored for text searches                      |
+| Immediate film addition          | One poster click sends `/api/movies`, with no custom-list POST; pending controls stay disabled without a success check; only confirmed success shows a check; reload hides the added movie |
+| Film add failure and recovery    | Rejected Radarr write displays error and restores the button; retry succeeds; legacy browser drafts never imply library membership                                                         |
+| Native person lists              | One click from card creates a list using the known department, with no modal; confirmed success, disabled added button, fresh search/reload hides existing people                          |
+| Existing public snapshot APIs    | Sorted/deduplicated public feed, malformed/oversized feeds rejected; existing list API creation, concurrent/reordered deduplication and failure recovery retained                          |
+| Protected direct writes          | Missing/invalid sessions, denied user, wrong request origin and invalid TMDB IDs rejected; movie metadata, destination and search options owned by server; malformed lookup rejected       |
+| Concurrent movie additions       | Two simultaneous requests produce one added movie; repeated requests return the same existing Radarr ID                                                                                    |
+| Upstream failure / recovery      | Empty search, TMDB 503 and 429; real Try again button recovers a transient error                                                                                                           |
 
-API-only cases run once in the desktop project: repeating them under a mobile
-viewport adds no coverage. UI cases run in both Chromium projects. Tests have no
+Legacy list API-only cases run once in the desktop project. Direct-movie API assertions currently run in both projects with independent IDs. UI cases run in both Chromium projects. Tests have no
 retries; failures remain failures. CI forbids focused tests.
 
 ## Pull request check
@@ -85,6 +83,5 @@ attachments. Generated inventory is not a claim of visual inspection.
   deployment networking and reverse-proxy authentication are not exercised.
 - Mobile is a Chromium viewport, not physical-device or iOS Safari coverage.
 - Network timeouts, malformed upstream JSON, missing Radarr schema/configuration,
-  an empty operator allowlist, clipboard denial, browser storage quota denial and
-  cross-tab draft behavior are not currently covered by this suite.
+  an empty operator allowlist and multi-instance external-write races are not currently covered by this suite.
 - The harness provisions and migrates an ephemeral PostgreSQL database; it never uses production data.

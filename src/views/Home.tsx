@@ -1,8 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { authClient } from '../lib/auth-client'
-import { listUrl, personCredits } from '../list'
-import type { Movie, PersonCredit } from '../list'
+import type { Movie } from '../list'
 const UserMenu = lazy(() =>
   import('../components/BetterAuthUserMenu').then((m) => ({
     default: m.BetterAuthUserMenu
@@ -30,58 +29,54 @@ async function json(url: string, init?: RequestInit) {
 
 function Programme() {
   const { data: session } = authClient.useSession()
-  const listDialog = useRef<HTMLDialogElement>(null)
-  const personDialog = useRef<HTMLDialogElement>(null)
-  const [person, setPerson] = useState<Result | null>(null)
-  const [credits, setCredits] = useState<PersonCredit[]>(['personCast'])
-  const [personNotice, setPersonNotice] = useState('')
-  const [personBusy, setPersonBusy] = useState(false)
-  const [personAdded, setPersonAdded] = useState(false)
-  function addPerson(item: Result) {
-    setPerson(item)
-    const defaults: Record<string, PersonCredit> = {
+  const pending = useRef(new Set<string>())
+  const [adding, setAdding] = useState<Set<string>>(new Set())
+  const [added, setAdded] = useState<Set<string>>(new Set())
+  const [notice, setNotice] = useState('')
+  const [addError, setAddError] = useState('')
+  async function addToRadarr(item: Result, person = false) {
+    const key = `${person ? 'person' : 'movie'}:${item.id}`
+    if (pending.current.has(key) || added.has(key)) return
+    pending.current.add(key)
+    setAdding(new Set(pending.current))
+    setNotice('')
+    setAddError('')
+    const title = item.name || item.title
+    const defaults: Record<string, string> = {
       Directing: 'personCastDirector',
       Production: 'personCastProducer',
       Writing: 'personCastWriting',
       Sound: 'personCastSound'
     }
-    setCredits([defaults[item.known_for_department || ''] || 'personCast'])
-    setPersonNotice('')
-    setPersonAdded(false)
-    personDialog.current?.showModal()
-  }
-  async function createPerson() {
-    if (!person) return
-    setPersonBusy(true)
-    setPersonNotice('')
     try {
-      const data = await json('/api/people', {
+      const data = await json(person ? '/api/people' : '/api/movies', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          name: person.name || person.title,
-          personId: person.id,
-          credits
-        })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          person
+            ? {
+                name: title,
+                personId: item.id,
+                credits: [
+                  defaults[item.known_for_department || ''] || 'personCast'
+                ]
+              }
+            : { tmdbId: item.id }
+        )
       })
-      setPersonAdded(true)
-      if (resultKind === 'person') {
-        setResults((current) => current.filter((item) => item.id !== person.id))
-        setRadarrFiltered(true)
-      }
-      setPersonNotice(
-        data.existing
-          ? 'This person and these credits are already in Radarr.'
-          : 'Person added to Radarr. Their films will be added on its next list sync; automatic search is off.'
+      setAdded((current) => new Set(current).add(key))
+      setNotice(
+        person
+          ? `${title}: ${data.existing ? 'person list already in Radarr' : 'person list created in Radarr'}. Films will be added on its next list sync; automatic search is off.`
+          : `${title} ${data.existing ? 'is already in' : 'added to'} Radarr. Automatic search is off.`
       )
     } catch (error) {
-      setPersonNotice(
-        error instanceof Error ? error.message : 'Could not add this person.'
+      setAddError(
+        `${title}: ${error instanceof Error ? error.message : 'Could not add to Radarr. Try again.'}`
       )
     } finally {
-      setPersonBusy(false)
+      pending.current.delete(key)
+      setAdding(new Set(pending.current))
     }
   }
   const [query, setQuery] = useState('')
@@ -101,43 +96,6 @@ function Programme() {
   const [resultKind, setResultKind] = useState('person')
   const [creditRole, setCreditRole] = useState('all')
   const [profile, setProfile] = useState<Result | null>(null)
-  const [picks, setPicks] = useState<Movie[]>([])
-  const [name, setName] = useState('My film list')
-  const [ready, setReady] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
-  const [full, setFull] = useState(false)
-  const [feed, setFeed] = useState('')
-  useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('listarr-draft') || 'null')
-      if (
-        saved &&
-        Array.isArray(saved.picks) &&
-        saved.picks.length <= 100 &&
-        saved.picks.every(
-          (m: Movie) =>
-            Number.isInteger(m.id) && m.id > 0 && typeof m.title === 'string'
-        )
-      ) {
-        setPicks(saved.picks)
-        if (typeof saved.name === 'string') setName(saved.name.slice(0, 80))
-      }
-    } catch {
-      /* A damaged draft must not block search. */
-    }
-    setReady(true)
-  }, [])
-  useEffect(() => {
-    if (ready)
-      try {
-        localStorage.setItem('listarr-draft', JSON.stringify({ name, picks }))
-      } catch {
-        /* Browsing and exporting still work when storage is full. */
-      }
-    setFeed('')
-    setNotice('')
-  }, [name, picks, ready])
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
@@ -220,56 +178,6 @@ function Programme() {
     setResultKind(returnTo.resultKind)
     setHeading(returnTo.heading)
     setReturnTo(null)
-  }
-  function toggle(movie: Movie) {
-    setNotice('')
-    setFull(false)
-    if (picks.some((p) => p.id === movie.id))
-      setPicks(picks.filter((p) => p.id !== movie.id))
-    else if (picks.length < 100) setPicks([...picks, movie])
-    else setFull(true)
-  }
-  async function copy() {
-    const url = listUrl(
-      window.location.origin,
-      picks.map((m) => m.id)
-    )
-    setFeed(url)
-    try {
-      await navigator.clipboard.writeText(url)
-      setNotice(
-        'List URL copied. Add it in Radarr → Settings → Import Lists → Custom Lists.'
-      )
-    } catch {
-      setNotice(
-        'Copy the list URL below into Radarr → Settings → Import Lists → Custom Lists.'
-      )
-    }
-  }
-  async function create() {
-    setBusy(true)
-    setNotice('')
-    try {
-      const data = await json('/api/lists', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ name, ids: picks.map((m) => m.id) })
-      })
-      setFeed(data.url)
-      setNotice(
-        data.existing
-          ? 'This list is already in Radarr.'
-          : 'List created in Radarr. Films will be added on its next list sync; automatic search is off.'
-      )
-    } catch (err) {
-      setNotice(
-        err instanceof Error ? err.message : 'Could not create the list.'
-      )
-    } finally {
-      setBusy(false)
-    }
   }
   const browsingPeople = resultKind === 'person'
   const browsingEntries = resultKind !== 'movie'
@@ -382,16 +290,6 @@ function Programme() {
             </details>
           )}
         </form>
-        <button
-          className='list-open'
-          aria-haspopup='dialog'
-          onClick={() => listDialog.current?.showModal()}
-        >
-          Your list
-          <span key={picks.length} className='list-count'>
-            {picks.length}
-          </span>
-        </button>
         <div className='account'>
           {session ? (
             <Suspense fallback={<a href='/profile'>Profile</a>}>
@@ -439,10 +337,18 @@ function Programme() {
                 {endpoint.includes('/person/') && (
                   <button
                     className='person-add'
-                    aria-label={`Add ${profile.name || profile.title} to Radarr`}
-                    onClick={() => addPerson(profile)}
+                    aria-label={`${added.has(`person:${profile.id}`) ? 'Added' : 'Add'} ${profile.name || profile.title} to Radarr`}
+                    disabled={
+                      adding.has(`person:${profile.id}`) ||
+                      added.has(`person:${profile.id}`)
+                    }
+                    onClick={() => addToRadarr(profile, true)}
                   >
-                    Add person to Radarr
+                    {adding.has(`person:${profile.id}`)
+                      ? 'Adding person…'
+                      : added.has(`person:${profile.id}`)
+                        ? 'Added to Radarr'
+                        : 'Add person to Radarr'}
                   </button>
                 )}
                 {endpoint.includes('/person/') && (
@@ -487,9 +393,14 @@ function Programme() {
                 : ''}
           </span>
         </div>
-        {full && (
-          <p role='status' className='limit-note'>
-            Your list is full at 100 films. Remove one to add another.
+        {notice && (
+          <p role='status' className='notice'>
+            {notice}
+          </p>
+        )}
+        {addError && (
+          <p role='alert' className='notice'>
+            {addError}
           </p>
         )}
         {!loading && !error && radarrFiltered && (
@@ -569,10 +480,18 @@ function Programme() {
                   {browsingPeople && (
                     <button
                       className='person-add'
-                      aria-label={`Add ${title} to Radarr`}
-                      onClick={() => addPerson(item)}
+                      aria-label={`${added.has(`person:${item.id}`) ? 'Added' : 'Add'} ${title} to Radarr`}
+                      disabled={
+                        adding.has(`person:${item.id}`) ||
+                        added.has(`person:${item.id}`)
+                      }
+                      onClick={() => addToRadarr(item, true)}
                     >
-                      Add person to Radarr
+                      {adding.has(`person:${item.id}`)
+                        ? 'Adding person…'
+                        : added.has(`person:${item.id}`)
+                          ? 'Added to Radarr'
+                          : 'Add person to Radarr'}
                     </button>
                   )}
                   {!browsingPeople && (
@@ -585,11 +504,13 @@ function Programme() {
         ) : (
           <div className='films'>
             {results.map((item) => {
-              const picked = picks.some((p) => p.id === item.id)
+              const key = `movie:${item.id}`
+              const confirmed = added.has(key)
+              const busy = adding.has(key)
               const title = item.title || item.name || 'Untitled'
               return (
                 <article
-                  className={`film ${picked ? 'picked' : ''}`}
+                  className={`film ${confirmed ? 'picked' : ''}`}
                   key={item.id}
                 >
                   <div className='poster'>
@@ -604,11 +525,15 @@ function Programme() {
                     )}
                     <button
                       className='pick'
-                      aria-label={`${picked ? 'Remove' : 'Add'} ${title}`}
-                      aria-pressed={picked}
-                      onClick={() => toggle(item)}
+                      aria-label={`${confirmed ? 'Added' : 'Add'} ${title} to Radarr`}
+                      title={
+                        confirmed ? 'Added to Radarr' : 'Add film to Radarr now'
+                      }
+                      disabled={busy || confirmed}
+                      aria-busy={busy}
+                      onClick={() => addToRadarr(item)}
                     >
-                      {picked ? '✓' : '+'}
+                      {busy ? '…' : confirmed ? '✓' : '+'}
                     </button>
                   </div>
                   <h3>{title}</h3>
@@ -637,179 +562,6 @@ function Programme() {
           </nav>
         )}
       </main>
-      <dialog
-        ref={listDialog}
-        className='list-drawer'
-        aria-labelledby='list-heading'
-        onClick={(event) => {
-          if (event.target === event.currentTarget) event.currentTarget.close()
-        }}
-      >
-        <div className='drawer'>
-          <div className='drawer-head'>
-            <h2 id='list-heading'>Your list</h2>
-            <button
-              className='close'
-              aria-label='Close list'
-              onClick={() => listDialog.current?.close()}
-            >
-              ×
-            </button>
-          </div>
-          <label>
-            List name
-            <input
-              value={name}
-              maxLength={80}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <p className='drawer-count'>
-            {picks.length} of 100 films. Saved in this browser.
-          </p>
-          {picks.length ? (
-            <ol className='picks'>
-              {picks.map((movie) => (
-                <li key={movie.id}>
-                  <span>
-                    {movie.title}
-                    {movie.release_date && (
-                      <small>{movie.release_date.slice(0, 4)}</small>
-                    )}
-                  </span>
-                  <button
-                    aria-label={`Remove ${movie.title} from list`}
-                    onClick={() => toggle(movie)}
-                  >
-                    ×
-                  </button>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className='picks-empty'>
-              Open someone’s films and press + on a poster to add it here.
-            </p>
-          )}
-          <div className='drawer-actions'>
-            <button
-              className='create'
-              disabled={!picks.length || !name.trim() || busy}
-              onClick={create}
-            >
-              {busy ? 'Creating list…' : 'Create list in Radarr'}
-            </button>
-            <button className='copy' disabled={!picks.length} onClick={copy}>
-              Copy Radarr list URL
-            </button>
-            <p>
-              Radarr adds these films on its next list sync. It won’t search for
-              them automatically.
-            </p>
-            {notice && (
-              <p role='status' className='notice'>
-                {notice}
-              </p>
-            )}
-            {feed && (
-              <label>
-                List URL
-                <input
-                  readOnly
-                  value={feed}
-                  onFocus={(e) => e.target.select()}
-                />
-              </label>
-            )}
-          </div>
-        </div>
-      </dialog>
-      <dialog
-        ref={personDialog}
-        className='list-drawer'
-        aria-labelledby='person-heading'
-      >
-        <div className='drawer'>
-          <div className='drawer-head'>
-            <h2 id='person-heading'>
-              Add {person?.name || person?.title} to Radarr
-            </h2>
-            <button
-              className='close'
-              aria-label='Close person'
-              disabled={personBusy}
-              onClick={() => personDialog.current?.close()}
-            >
-              ×
-            </button>
-          </div>
-          <p>
-            Follow this person in Radarr. Their filmography updates
-            automatically, including new films. No film selection needed.
-          </p>
-          <fieldset className='person-credits' disabled={personBusy}>
-            <legend>Include credits</legend>
-            {Object.entries(personCredits).map(([value, label]) => (
-              <label key={value}>
-                <input
-                  type='checkbox'
-                  checked={credits.includes(value as PersonCredit)}
-                  onChange={(e) => {
-                    setCredits(
-                      e.target.checked
-                        ? [...credits, value as PersonCredit]
-                        : credits.filter((c) => c !== value)
-                    )
-                    setPersonAdded(false)
-                    setPersonNotice('')
-                  }}
-                />
-                {label}
-              </label>
-            ))}
-          </fieldset>
-          <div className='drawer-actions'>
-            <button
-              className='create'
-              disabled={personBusy || !credits.length || personAdded}
-              onClick={createPerson}
-            >
-              {personBusy
-                ? 'Adding person…'
-                : personAdded
-                  ? 'Added to Radarr'
-                  : 'Add person to Radarr'}
-            </button>
-            {!credits.length && <p>Select at least one credit type.</p>}
-            <p>
-              Radarr adds films on its next list sync. Automatic search is off.
-            </p>
-            {!session && (
-              <p>
-                <a href='/auth/sign-in'>Sign in</a> to add this person directly.
-              </p>
-            )}
-            {personNotice && (
-              <p className='notice' role='status'>
-                {personNotice}
-              </p>
-            )}
-            <h3>Or add in Radarr</h3>
-            <p>
-              Open Settings → Import Lists → + → <strong>TMDb Person</strong>.
-              Enter this ID and select the credit types above.
-            </p>
-            <label>
-              TMDb person ID
-              <input
-                readOnly
-                value={person?.id || ''}
-                onFocus={(e) => e.target.select()}
-              />
-            </label>
-          </div>
-        </div>
-      </dialog>
       <footer>
         <a href='https://www.themoviedb.org/' className='tmdb'>
           <svg

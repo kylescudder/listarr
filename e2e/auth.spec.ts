@@ -29,23 +29,17 @@ test('signs in with Better Auth, adds a person, manages a profile and signs out'
   await page
     .getByRole('button', { name: 'Add Christopher Nolan to Radarr' })
     .click()
-  const dialog = page.getByRole('dialog', {
-    name: 'Add Christopher Nolan to Radarr'
-  })
-  await dialog
-    .getByRole('button', { name: 'Add person to Radarr', exact: true })
-    .click()
-  await expect(dialog.getByRole('status')).toContainText(
-    /Person added to Radarr|already in Radarr/
+  await expect(page.getByRole('status')).toContainText(
+    'person list created in Radarr'
   )
   await expect(
-    dialog.getByRole('button', { name: 'Added to Radarr', exact: true })
+    page.getByRole('button', { name: 'Added Christopher Nolan to Radarr' })
   ).toBeDisabled()
   await page.screenshot({
     path: info.outputPath('person-added.png'),
     fullPage: true
   })
-  await dialog.getByRole('button', { name: 'Close person' }).click()
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: 'Anne Hathaway', exact: true })
   ).toBeVisible()

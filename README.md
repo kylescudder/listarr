@@ -2,7 +2,7 @@
 
 # Listarr
 
-A people-first film directory powered by TMDB. Find actors and directors, follow them in Radarr with a TMDb Person import list, or collect individual films into a custom import list. Studios, film titles and collections are also searchable. No public hostname has been deployed yet.
+A people-first film directory powered by TMDB. Find actors and directors, follow them in Radarr with a TMDb Person import list, or add individual films directly to Radarr. Studios, film titles and collections are also searchable. No public hostname has been deployed yet.
 
 ## Development
 
@@ -16,7 +16,7 @@ bun run db:migrate
 bun run dev
 ```
 
-Open http://127.0.0.1:3211. Set `TMDB_READ_TOKEN` to the API Read Access Token from your TMDB account. This stays on the server. The directory and list URL export require an allowlisted sign-in. Signed-out page requests redirect to `/auth/sign-in`; browsing APIs return 401 (or 403 for an ineligible session). Configure the runtime authentication settings below before starting the server.
+Open http://127.0.0.1:3211. Set `TMDB_READ_TOKEN` to the API Read Access Token from your TMDB account. This stays on the server. The directory and Radarr additions require an allowlisted sign-in. Signed-out page requests redirect to `/auth/sign-in`; browsing APIs return 401 (or 403 for an ineligible session). Configure the runtime authentication settings below before starting the server.
 
 ## Checks
 
@@ -38,7 +38,7 @@ The end-to-end harness creates a disposable local Postgres database, applies Dri
 
 Authentication and profile photos use PostgreSQL with Drizzle. Use a dedicated Listarr database on the existing PostgreSQL service. Generate schema changes with `bun run db:generate`, then apply committed migrations using the database owner role with `bun run db:migrate` before deploying. Use a runtime role with CRUD access to the application tables and no DDL permissions. Migrations are additive; no legacy identity data needs linking in this unlaunched app.
 
-Film drafts remain in browser local storage. Exported film URLs remain immutable public snapshots; Radarr stores its own import lists. Drafts do not sync between devices.
+Radarr stores added movies and person import lists. Previously exported film URLs remain immutable public snapshots. Old browser drafts are not submitted automatically.
 
 ## Deployment
 
@@ -60,27 +60,23 @@ No host, DNS, existing Compose stack or real Radarr is changed by installing thi
 
 ## Adding people
 
-Choose **Add person to Radarr** on a person’s card or profile. Select acting, directing, producing, sound or writing credits, then add the person. The default follows their known department (acting for other departments). Radarr stores a native **TMDb Person** import list and refreshes their filmography, including new films, on future syncs. No individual film selection is needed. Automatic search is off; the configured root folder and quality profile apply. Repeating the same person and credit selection returns the existing list.
+Choose **Add person to Radarr** on a person’s card or profile. This immediately creates a native **TMDb Person** import list using their known department: directing, producing, writing or sound, with acting as the fallback. There is no confirmation dialog or individual film selection. Radarr refreshes their filmography, including new films, on future list syncs. Automatic search is off; the configured root folder and quality profile apply. Repeating the same person and credit selection returns the existing list.
 
-Direct addition uses the same sign-in and operator allowlist as film lists. Without direct creation configured, the dialog provides the TMDb person ID and instructions for adding it in Radarr’s Settings → Import Lists → + → TMDb Person.
+Click the person's name to browse their filmography without following them. Use Acting or Directing to narrow the films shown. Studios and collections also open their films. Leave film search empty to discover by genre, release year and sort order; discovery filters do not apply to text searches.
 
-## Building a programme
+## Adding individual films
 
-Start with people, or switch to films, studios or collections, then choose **View films**. People include both cast and crew credits with duplicates removed; use Acting or Directing to narrow their filmography. Studio results show the company’s films with pagination. Leave the search box empty to discover by genre, release year and sort order. These discovery filters do not apply to text searches.
+Press **+** on any film poster to add that movie directly to Radarr immediately, including from a person's filmography, studio or collection. No draft, list name, export or list-sync wait is required. The server looks up the movie by TMDB ID through Radarr and uses the configured quality profile and root folder. The movie is monitored with automatic search off.
 
-Pagination follows TMDB’s original pages, so a page can be shorter or empty after filtering; use Next to continue. Existing saved drafts and exported list snapshots are preserved.
+The button is disabled while adding. A checkmark appears only after Radarr confirms the movie. Failed requests show an error and can be retried; repeated or concurrent adds return the existing movie. Movies and people already in Radarr are hidden on subsequent browsing requests. Pagination follows TMDB’s original pages, so a filtered page can be shorter or empty; use Next to continue.
 
-Pick up to 100 films across result pages and give the programme a name.
-
-- **Copy Radarr list URL** exports a snapshot. In Radarr, choose Settings → Import Lists → Custom Lists and paste the URL.
-- **Create list in Radarr** registers that same snapshot using the configured root folder and quality profile. Films are enabled for automatic addition on Radarr's next sync, monitored as movies only, with **Search on Add off**. This does not trigger an immediate sync, search or download. Existing Radarr monitoring and RSS behaviour still applies.
-- Retrying the same film selection returns the existing list rather than creating another. Renaming the draft does not rename an existing Radarr list. Editing the selection produces a new snapshot; existing lists keep their original films.
+The previous custom-list creation API and public snapshot feeds remain available for existing integrations. Saved browser drafts are left untouched and never sent automatically. New UI additions use the direct flows above.
 
 ## Sign-in
 
 Better Auth owns PostgreSQL-backed sessions. `/auth/sign-in` defaults to password and offers email code, magic link and passkey sign-in. Open sign-up is disabled; allowlisted addresses create their account by email code or magic link, then can set a password from Profile. `/profile` manages names, an app-owned photo, password and passkeys, and sign-out. Codes expire after ten minutes and five attempts; links are single-use. Email is delivered through Brevo with persistent recipient and application budgets.
 
-All application pages, browsing APIs, Radarr creation and profile management require sign-in. Only the authentication pages are visible when signed out. Health and immutable Radarr feeds remain sessionless machine endpoints. Every protected server request checks the session, verified email and current `AUTH_ALLOWED_EMAILS`. Removing an address revokes access on its next request. An empty allowlist denies everyone. Sessions last seven days, refresh daily, and require a fresh sign-in for sensitive passkey operations. Unlisted email requests receive the same generic response as eligible requests without sending mail. Old `/sign-in` links redirect to `/auth/sign-in`.
+All application pages, browsing APIs, Radarr additions and profile management require sign-in. Only the authentication pages are visible when signed out. Health and immutable Radarr feeds remain sessionless machine endpoints. Every protected server request checks the session, verified email and current `AUTH_ALLOWED_EMAILS`. Removing an address revokes access on its next request. An empty allowlist denies everyone. Sessions last seven days, refresh daily, and require a fresh sign-in for sensitive passkey operations. Unlisted email requests receive the same generic response as eligible requests without sending mail. Old `/sign-in` links redirect to `/auth/sign-in`.
 
 ## Runtime configuration
 

@@ -1,55 +1,5 @@
 import { test, expect } from './private-test'
 test.use({ trace: 'off' })
-test('builds a programme, restores the draft and exports a Radarr feed', async ({
-  page
-}, info) => {
-  await page.goto('/')
-  await expect(
-    page.getByRole('heading', { name: 'Christopher Nolan', exact: true })
-  ).toBeVisible()
-  await page.getByLabel('Look for').selectOption('movie')
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(
-    page.getByRole('heading', { name: 'Dune', exact: true })
-  ).toBeVisible()
-  await page.getByLabel('Search TMDB').fill('space')
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(
-    page.getByRole('heading', { name: 'Results for “space”' })
-  ).toBeVisible()
-  await page.getByRole('button', { name: 'Add Dune', exact: true }).click()
-  await page
-    .getByRole('button', { name: 'Add Interstellar', exact: true })
-    .click()
-  await expect(page.getByRole('button', { name: 'Your list 2' })).toBeVisible()
-  await page.getByRole('button', { name: /^Your list/ }).click()
-  await page.getByLabel('List name').fill('Space season')
-  await page.reload()
-  await page.getByRole('button', { name: /^Your list/ }).click()
-  await expect(page.getByLabel('List name')).toHaveValue('Space season')
-  await expect(
-    page.getByRole('button', { name: 'Remove Dune from list' })
-  ).toBeVisible()
-  await page.getByRole('button', { name: 'Copy Radarr list URL' }).click()
-  const url = await page.getByLabel('List URL', { exact: true }).inputValue()
-  const feed = await page.request.get(url)
-  expect(await feed.json()).toEqual([{ id: 157336 }, { id: 438631 }])
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth
-    )
-  ).toBe(true)
-  await page.screenshot({
-    path: info.outputPath('programme.png'),
-    fullPage: true
-  })
-  await page.getByRole('button', { name: 'Remove Dune from list' }).click()
-  await expect(page.getByLabel('List URL', { exact: true })).toHaveCount(0)
-  await page.reload()
-  await expect(page.getByRole('button', { name: 'Your list 1' })).toBeVisible()
-  const anonymous = await page.request.get(url)
-  expect(await anonymous.json()).toEqual([{ id: 157336 }, { id: 438631 }])
-})
 test('explores people and collections, paginates and applies discovery filters', async ({
   page
 }, info) => {
@@ -144,9 +94,7 @@ test('explores people and collections, paginates and applies discovery filters',
     fullPage: true
   })
 })
-test('handles no results, upstream failure and authenticated list creation', async ({
-  page
-}, info) => {
+test('handles no results and upstream failure', async ({ page }, info) => {
   await page.goto('/')
   await expect(
     page.getByRole('heading', { name: 'Christopher Nolan', exact: true })
@@ -167,12 +115,6 @@ test('handles no results, upstream failure and authenticated list creation', asy
   })
   await page.getByLabel('Search TMDB').fill('Dune')
   await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await page.getByRole('button', { name: 'Add Dune', exact: true }).click()
-  await page.getByRole('button', { name: /^Your list/ }).click()
-  await page
-    .getByRole('button', { name: 'Create list in Radarr', exact: true })
-    .click()
-  await expect(page.getByRole('status')).toContainText(/created|already|added/i)
 })
 test('starts with people, filters a filmography by credit and browses studio films', async ({
   page
@@ -215,7 +157,6 @@ test('starts with people, filters a filmography by credit and browses studio fil
   await expect(
     page.getByRole('heading', { name: 'Interstellar', exact: true })
   ).toHaveCount(0)
-  await page.getByRole('button', { name: 'Add Dune', exact: true }).click()
   await page.screenshot({
     path: info.outputPath('acting-credits.png'),
     fullPage: true

@@ -144,6 +144,84 @@ async function excludeRadarrPeople<T extends { id: number }>(people: T[]) {
   }
 }
 let creation: Promise<unknown> = Promise.resolve()
+function radarrDestination() {
+  const qualityProfileId = Number(process.env.RADARR_QUALITY_PROFILE_ID)
+  const rootFolderPath = process.env.RADARR_ROOT_FOLDER
+  if (
+    !Number.isInteger(qualityProfileId) ||
+    qualityProfileId < 1 ||
+    !rootFolderPath
+  )
+    throw new ApiError(
+      'Set RADARR_QUALITY_PROFILE_ID and RADARR_ROOT_FOLDER on the server.',
+      503
+    )
+  return { qualityProfileId, rootFolderPath }
+}
+const radarrMovie = z.object({
+  id: z.number().int().positive(),
+  tmdbId: z.number().int().positive()
+})
+async function addMovie(request: Request) {
+  await requireOperator(request)
+  const { tmdbId } = z
+    .object({ tmdbId: z.number().int().positive().max(2147483647) })
+    .parse(await request.json())
+  const run = async () => {
+    try {
+      const findExisting = async () =>
+        z
+          .array(radarrMovie)
+          .parse(await radarr('movie'))
+          .find((movie) => movie.tmdbId === tmdbId)
+      const existing = await findExisting()
+      if (existing) return { ...existing, existing: true }
+      const destination = radarrDestination()
+      const lookup = z
+        .object({
+          tmdbId: z.literal(tmdbId),
+          title: z.string().min(1),
+          titleSlug: z.string().min(1)
+        })
+        .passthrough()
+        .parse(await radarr(`movie/lookup/tmdb?tmdbId=${tmdbId}`))
+      let result
+      try {
+        result = await radarr('movie', {
+          method: 'POST',
+          body: JSON.stringify({
+            ...lookup,
+            id: undefined,
+            path: undefined,
+            ...destination,
+            monitored: true,
+            minimumAvailability: 'released',
+            tags: [],
+            addOptions: { monitor: 'movieOnly', searchForMovie: false }
+          })
+        })
+      } catch (error) {
+        // Another client or Radarr list sync may have added it after our read.
+        const concurrent = await findExisting()
+        if (concurrent) return { ...concurrent, existing: true }
+        throw error
+      }
+      const confirmed = radarrMovie
+        .extend({ tmdbId: z.literal(tmdbId) })
+        .parse(result)
+      return { ...confirmed, existing: false }
+    } catch (error) {
+      if (error instanceof ApiError) throw error
+      throw new ApiError(
+        'Could not confirm the film in Radarr. Try again.',
+        502
+      )
+    }
+  }
+  const next = creation.then(run, run)
+  creation = next.catch(() => {})
+  return next
+}
 async function createList(request: Request, person = false) {
   await requireOperator(request)
   const input = await request.json()
@@ -202,17 +280,7 @@ async function createList(request: Request, person = false) {
           : 'This Radarr does not support custom Radarr lists.',
         502
       )
-    const qualityProfileId = Number(process.env.RADARR_QUALITY_PROFILE_ID)
-    const rootFolderPath = process.env.RADARR_ROOT_FOLDER
-    if (
-      !Number.isInteger(qualityProfileId) ||
-      qualityProfileId < 1 ||
-      !rootFolderPath
-    )
-      throw new ApiError(
-        'Set RADARR_QUALITY_PROFILE_ID and RADARR_ROOT_FOLDER on the server.',
-        503
-      )
+    const { qualityProfileId, rootFolderPath } = radarrDestination()
     const result = await radarr('importlist', {
       method: 'POST',
       body: JSON.stringify({
@@ -238,7 +306,15 @@ async function createList(request: Request, person = false) {
         )
       })
     })
-    return { id: result.id, url, existing: false }
+    const confirmed = z
+      .object({ id: z.number().int().positive() })
+      .safeParse(result)
+    if (!confirmed.success)
+      throw new ApiError(
+        'Could not confirm the list in Radarr. Try again.',
+        502
+      )
+    return { id: confirmed.data.id, url, existing: false }
   }
   const next = creation.then(run, run)
   creation = next.catch(() => {})
@@ -362,6 +438,8 @@ export async function handleApi(request: Request): Promise<Response> {
         { headers: { 'Cache-Control': 'no-store' } }
       )
     }
+    if (url.pathname === '/api/movies' && request.method === 'POST')
+      return Response.json(await addMovie(request))
     if (url.pathname === '/api/people' && request.method === 'POST')
       return Response.json(await createList(request, true))
     if (url.pathname === '/api/lists' && request.method === 'POST')
