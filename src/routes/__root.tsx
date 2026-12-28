@@ -1,10 +1,8 @@
-import { Outlet, createRootRoute, redirect } from '@tanstack/react-router'
-import { useState } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createRootRoute, redirect } from '@tanstack/react-router'
 import styles from '../styles.css?url'
 import { canOpenApp } from '../lib/page-access'
 import { NotFoundPage } from '../views/NotFoundPage'
-import { Document } from '../views/RootLayout'
+import { AppRoot, Document } from '../views/RootLayout'
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
@@ -56,12 +54,3 @@ export const Route = createRootRoute({
   notFoundComponent: NotFoundPage,
   shellComponent: Document
 })
-
-function AppRoot() {
-  const [client] = useState(() => new QueryClient())
-  return (
-    <QueryClientProvider client={client}>
-      <Outlet />
-    </QueryClientProvider>
-  )
-}
