@@ -1,6 +1,6 @@
 import { test, expect } from './private-test'
 import { showFilms } from './browse'
-import { token } from './auth'
+import { token, sessionIssuedBeforeRemoval } from './auth'
 test.use({ trace: 'off' })
 
 test('adds an individual film immediately and hides it after reload', async ({
@@ -146,7 +146,7 @@ test('protects direct film writes and deduplicates concurrent requests', async (
     (
       await request.post('/api/movies', {
         data,
-        headers: { ...headers, Cookie: await token(request, 'user_other') }
+        headers: { ...headers, Cookie: sessionIssuedBeforeRemoval() }
       })
     ).status()
   ).toBe(403)

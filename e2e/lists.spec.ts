@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { token, clearAuthLimits } from './auth'
+import { clearAuthLimits, sessionIssuedBeforeRemoval, token } from './auth'
 test.beforeEach(clearAuthLimits)
 test('creates an authorised Radarr list once and rejects denied or failed requests', async ({
   request
@@ -16,7 +16,7 @@ test('creates an authorised Radarr list once and rejects denied or failed reques
   expect(unauth.status()).toBe(401)
   const denied = await request.post('/api/lists', {
     data,
-    headers: { ...headers, Cookie: await token(request, 'user_other') }
+    headers: { ...headers, Cookie: sessionIssuedBeforeRemoval() }
   })
   expect(denied.status()).toBe(403)
   const crossOrigin = await request.post('/api/lists', {
@@ -166,7 +166,7 @@ test('registers native person lists with credit choices and safely retries', asy
     (
       await request.post('/api/people', {
         data,
-        headers: { ...headers, Cookie: await token(request, 'user_other') }
+        headers: { ...headers, Cookie: sessionIssuedBeforeRemoval() }
       })
     ).status()
   ).toBe(403)

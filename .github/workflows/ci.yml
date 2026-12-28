@@ -9,6 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
+    name: Check
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -20,6 +21,8 @@ jobs:
           bun-version: 1.4.4
       - name: Install dependencies
         run: HUSKY=0 bun install --frozen-lockfile
+      - name: Check dependency advisories
+        run: bun audit --audit-level high
       - name: Typecheck
         run: bun run typecheck
       - name: Lint
@@ -27,7 +30,11 @@ jobs:
       - name: Check formatting
         run: bun run format:check
       - name: Test
-        run: bun run test
+        # The floor check fails the job if unit tests go missing or are skipped.
+        run: |
+          mkdir -p artifacts/unit
+          bun run test --reporter=junit --reporter-outfile=artifacts/unit/junit.xml
+          bun scripts/verify-bun-results.ts unit artifacts/unit/junit.xml
       - name: Build
         run: bun run build
       - name: Build the production image without publishing
@@ -37,7 +44,7 @@ jobs:
           bash scripts/smoke-image.sh listarr:ci "$GITHUB_SHA"
           bash scripts/smoke-image.sh listarr:ci "$GITHUB_SHA" 43211
   e2e:
-    name: E2E tests
+    name: E2E
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
